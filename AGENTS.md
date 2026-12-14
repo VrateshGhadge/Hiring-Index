@@ -660,3 +660,82 @@ Let the LLM compute or round any number. Count a skill twice per posting. Drop p
 ~~~
 
 ---
+
+
+## PART 6: Structured brief generation (JSON + Markdown)
+
+**Goal:** a validated `Brief` whose every number comes from code, with confidence tags, an outlook, recommendations and run notes.
+
+~~~markdown
+# PART 6 of 10: The structured market brief
+
+## Scope
+IN: confidence rules, outlook rubric, recommendation rules, narrative generation (LLM, structured), validators,
+deterministic fallback brief, JSON + Markdown renderers, run notes.
+OUT: API routes, frontend.
+
+## Graph shape (replace `brief_stub`)
+`compute_stats -> write_brief -> finalise -> END`. `write_brief` = code-computed facts -> LLM narrative -> validate -> assemble.
+
+## 1. Confidence tags (set by CODE, documented in README + DESIGN_NOTES with a justification)
+Base level from `n` = number of postings the claim is computed on:
+- High: n >= 50 and the evidence is consistent. Medium: 20 <= n < 50, or mixed evidence. Low: n < 20.
+- Downgrade one level when the evidence is mixed (e.g. top two categories within 10 percentage points) or when the claim compares
+  subgroups and the smaller group has n < 20 or less than half of the larger group.
+- Salary-based insights use the number of postings that DISCLOSE pay (not all postings).
+The LLM may never raise a confidence level; it can only suggest a downgrade with a reason.
+
+## 2. Hiring outlook (exactly one of `Favourable | Competitive | Hard to fill`)
+Code computes the signals and picks the label with a transparent point rubric you design and document (inputs to consider:
+posting volume, employer concentration (top-8 share), share of old postings as a slow-to-fill proxy, pay dispersion (IQR/median),
+niche-skill requirements, seniority skew). Document honestly in the README that postings measure DEMAND, not talent supply,
+so the outlook is a proxy. The LLM writes only the one-line reason, and must cite the signals it was given. If n < 20, the reason must
+state that evidence is thin. Add unit tests for the rubric boundaries.
+
+## 3. Recommendations (rules in code, wording by LLM)
+- Job title: most common normalised relevant title that matches the target seniority, falling back to the user's title.
+- Salary band: if a target seniority exists and that group has n >= 15 disclosed salaries, use roughly its 40th to 80th percentile;
+  otherwise the overall median to 75th percentile; round to a sensible step for the currency (e.g. whole lakh for INR, nearest 1k for USD/EUR/GBP).
+  If pay data is missing/thin, return `salary_band: null` with a reason; never invent a band.
+- Skills: must-have = share >= 40% of relevant postings; nice-to-have = 15% to 40%; top 7 total. (Thresholds in config.)
+- `recommendation.rationale`: one or two sentences by the LLM referencing only given numbers.
+
+## 4. Narrative generation (LLM, structured)
+Input to the LLM: the computed `StatsBundle` as compact JSON, with human-readable formatted numbers, plus the run context.
+Output schema `BriefNarrative`: `summary` (2-3 sentences), `insights` (4 to 6 candidates, each referencing a `stat_id` from the provided list and
+containing only prose), `outlook_reason`, `recommendation_rationale`, `limitations_extra`.
+Prompt rules: use ONLY the numbers provided, never introduce a new figure; be specific and non-generic; plain language for a CSM talking to a client;
+state caveats where evidence is thin.
+Code then assembles the final `Brief`: it fills `n`, `confidence`, `evidence_ids` for each insight from the stat it references.
+
+## 5. Validation (the "every number traces to postings" guarantee)
+- Extract all numbers from narrative text (handle ₹/$/€, lakh/L, k, %, commas) and verify each appears in the provided stats within
+  rounding tolerance. Insights referencing an unknown `stat_id` are rejected. Fail -> retry with the validation errors fed back (max 2),
+  then fallback model, then the DETERMINISTIC TEMPLATE BRIEF (pure code, plain sentences from the stats, no LLM). A brief is always produced
+  when there are postings.
+- Brief must pass Pydantic validation: exactly one outlook, every insight has confidence + n, band low <= high, shares in [0,1].
+
+## 6. Run notes and limitations (code-built, not LLM)
+Run notes: questions asked + answers given (from `qa_log`), assumptions, search plan summary ("4 queries, 1 location"), whether broadened and how,
+postings fetched, removed (duplicates vs off-target), analysed, currency + period + any FX rate/date, source ("Adzuna API, live"), duration.
+Limitations (include those that apply): postings are a proxy for demand not hires; salary stats use only postings that disclose pay and disclosed pay
+can differ from undisclosed pay; Adzuna description snippets are truncated so skills can be missed; monthly/hourly figures converted to annual with the given factors,
+ranges use midpoints; skills are matched from text and can miss synonyms; the search proceeded with fewer than the target postings (if true); any batch that used the
+deterministic fallback; predicted salaries excluded.
+
+## 7. Renderers (`services/render.py`)
+`brief_to_json(brief)` and `brief_to_markdown(brief)`. The Markdown must read well on its own: title, summary, outlook, key numbers table,
+insights with confidence and n, recommendation, skills, employers, run notes, limitations. Deterministic and unit-tested (golden file).
+
+## Edge cases to handle and test
+- All insights Low because n is tiny; no pay data at all; one currency conversion; a single employer dominates (100% concentration);
+  LLM invents a number (validator catches it); LLM returns 2 outlooks or an invalid enum (schema rejects, retry works);
+  LLM output is malformed twice (fallback model); both fail (deterministic template used; brief still valid and clearly labelled as a basic brief in run notes).
+
+## Tests / Definition of done
+`python -m app.cli "Backend Engineer, Bangalore"` end to end (fixtures + FakeLLM) writes `brief.json` and `brief.md`; a test proves every number in the
+narrative exists in the stats; a test proves the validator rejects an injected fake number; a golden-file test locks the Markdown format.
+
+## Do not
+Let the LLM set confidence, choose the outlook label, or compute figures. Return a brief with a missing outlook.
+~~~

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from .errors import ConfigError
@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     )
     posting_description_max_chars: int = Field(default=500, ge=1, description="Posting text cap.")
     max_fetch_tool_calls: int = Field(default=8, ge=1, description="Job tool call budget.")
+    must_have_skill_share: float = Field(default=0.4, ge=0, le=1, description="Core skill share.")
+    nice_to_have_skill_share: float = Field(
+        default=0.15, ge=0, le=1, description="Optional skill share."
+    )
     use_fake_llm: bool = Field(default=False, description="Use the deterministic offline model.")
     use_fixtures: bool = Field(default=True, description="Use offline job fixtures.")
     data_dir: Path = Field(default=Path("backend/data"), description="Runtime JSON directory.")
@@ -68,6 +72,12 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @model_validator(mode="after")
+    def check_skill_thresholds(self):
+        if self.nice_to_have_skill_share > self.must_have_skill_share:
+            raise ValueError("Optional skill threshold must not exceed the core skill threshold.")
+        return self
 
     def require_adzuna_credentials(self) -> tuple[str, str]:
         app_id = self.adzuna_app_id.get_secret_value().strip()

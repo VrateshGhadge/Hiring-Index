@@ -1,6 +1,6 @@
 # Talent Market Scout
 
-Talent Market Scout is a hiring research prototype. It will turn a role and location into a market brief backed by real job postings.
+Talent Market Scout turns a role and location into an evidence-linked hiring market brief. The offline walkthrough uses labeled synthetic postings.
 
 ## Backend setup
 
@@ -28,15 +28,20 @@ uv run --directory backend python -m app.scripts.try_search "Data Analyst" "Bang
 
 The command defaults to synthetic fixtures even when local credentials exist. The summary labels those results as fixture data. See [design notes](docs/DESIGN_NOTES.md) for the live verification quota, salary assumptions, and deferred fallback integration.
 
-## Try intake and clarification
+## Generate an offline market brief
 
 ```sh
-uv run --directory backend python -m app.cli "Data Analyst, Bangalore" --fake-llm
-uv run --directory backend python -m app.cli "Engineer, Texas" --fake-llm
+export USE_FIXTURES=1 USE_FAKE_LLM=1 FALLBACK_PROVIDER=none LANGSMITH_TRACING=false
+uv run --locked --directory backend python -m app.cli "Backend Engineer, Bangalore" --fake-llm
+uv run --locked --directory backend python -m app.cli "Engineer, Texas" --fake-llm
 ```
 
-The clear request goes straight to planning. The ambiguous request pauses in the terminal, then resumes on the same thread after you answer or skip the questions. Set `USE_FAKE_LLM=1` to select offline intake by default.
+The ambiguous request pauses for clarification and resumes on the same thread. A completed run prints the paths to `brief.json` and `brief.md`. Both files and the supporting `postings.json` and `evidence.json` live in `DATA_DIR/runs/<run_id>/`. The default `DATA_DIR` is `backend/data`.
 
-## Current scope
+## Confidence and hiring outlook
 
-Parts 1–3 cover the backend scaffold, jobs data layer, and the checkpointed intake and clarification graph. The graph currently ends at the planning stub.
+Confidence starts at High for findings with at least 50 observations, Medium at 20–49, and Low below 20. Larger samples give individual postings less influence. Close category or skill shares can still make a finding less clear. Those findings drop one level. Compensation uses only usable normalized salary observations for its confidence.
+
+The outlook is a directional proxy for observed posting demand. It uses posting volume, employer concentration, recency and pay dispersion. Actual candidate supply, applicant volume, hiring outcomes and time-to-fill are unknown. The CLI can produce a synthetic report for review. The browser workflow and report delivery API are future parts.
+
+See the [design notes](docs/DESIGN_NOTES.md) for the scoring thresholds, recommendation rules and limitations.

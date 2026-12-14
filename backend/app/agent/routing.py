@@ -179,3 +179,11 @@ def route_enough(
 def dispatch_batches(state: ScoutState) -> list[Send] | Literal["merge_features"]:
     batches = state["analysis_batches"]
     return [Send("analyse_batch", batch) for batch in batches] if batches else "merge_features"
+
+
+def route_report(state: ScoutState) -> Literal["write", "stop"]:
+    return "write" if state["status"] == "running" and state["postings"] else "stop"
+
+
+def route_finalise(state: ScoutState) -> Literal["finalise", "stop"]:
+    return "finalise" if state["status"] == "running" and state["brief"] else "stop"

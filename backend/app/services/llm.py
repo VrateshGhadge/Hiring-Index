@@ -64,6 +64,10 @@ def provider_diagnostics(error: APIStatusError, settings: Settings) -> dict[str,
     return details
 
 
+class StructuredOutputRejected(ValueError):
+    """Caller-supplied feedback about a schema-valid model response."""
+
+
 @dataclass
 class CallBudget:
     calls: int = 0
@@ -201,6 +205,7 @@ class LLMService:
         run_id: str | None = None,
         node: str | None = None,
         allow_fallback: bool = True,
+        validate_output: Callable[[Schema], None] | None = None,
     ) -> Schema:
         budget = budget or CallBudget()
         remaining = MAX_INPUT_CHARS
@@ -225,6 +230,10 @@ class LLMService:
                 output = self._invoke(selected, messages, schema)
                 if not isinstance(output, schema):
                     raise OutputParserException("No object matching the response schema.")
+                if validate_output is not None:
+                    validate_output(output)
+            except StructuredOutputRejected as exc:
+                feedback = "Use the supplied options and correct these fields: " + str(exc)[:400]
             except ValidationError as exc:
                 fields = [
                     ".".join(map(str, item["loc"])) for item in exc.errors(include_input=False)

@@ -4,7 +4,6 @@ import re
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from threading import BoundedSemaphore
 
 from langgraph.config import get_stream_writer
@@ -24,6 +23,7 @@ from app.errors import ConfigError, LLMOutputError
 from app.models.domain import JobPosting, ParsedRequest, PostingFeatures
 from app.services.dedupe import dedupe_postings
 from app.services.llm import CallBudget, LLMService
+from app.services.run_files import atomic_write, run_directory
 from app.services.skills import corroborated_skills, known_skills
 from app.services.statistics import compute_statistics
 
@@ -335,28 +335,13 @@ def merge_features(state: ScoutState) -> dict:
     }
 
 
-def atomic_write(path: Path, data: bytes) -> None:
-    temp_path = None
-    try:
-        with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-            temp_path = Path(temp.name)
-            temp.write(data)
-            temp.write(b"\n")
-        temp_path.replace(path)
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
-
-
 def save_evidence(
     directory: Path,
     run_id: str,
     postings: list[JobPosting],
     evidence: dict[str, list[str]],
 ) -> None:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", run_id):
-        raise OSError("Invalid run identifier.")
-    folder = directory / "runs" / run_id
+    folder = run_directory(directory, run_id)
     folder.mkdir(parents=True, exist_ok=True)
     atomic_write(folder / "postings.json", POSTINGS_JSON.dump_json(postings, indent=2))
     atomic_write(folder / "evidence.json", json.dumps(evidence, indent=2).encode())
@@ -396,7 +381,3 @@ def compute_stats(state: ScoutState, settings: Settings) -> dict:
             else {}
         ),
     }
-
-
-def brief_stub(_: ScoutState) -> dict:
-    return {}

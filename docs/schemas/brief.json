@@ -31,6 +31,116 @@
       "title": "Ambiguity",
       "type": "object"
     },
+    "BatchRecord": {
+      "properties": {
+        "index": {
+          "description": "Zero-based batch index.",
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "model_calls": {
+          "description": "Model attempts spent on the batch.",
+          "minimum": 0,
+          "title": "Model Calls",
+          "type": "integer"
+        },
+        "fallback": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fallback reason, if any.",
+          "title": "Fallback"
+        },
+        "missing_ids": {
+          "description": "Posting IDs without model features.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing Ids",
+          "type": "array"
+        },
+        "discarded_entries": {
+          "description": "Extra or duplicate model results ignored.",
+          "minimum": 0,
+          "title": "Discarded Entries",
+          "type": "integer"
+        },
+        "uncertain_ids": {
+          "description": "Posting IDs with uncertain judgments.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Uncertain Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "index",
+        "model_calls",
+        "fallback",
+        "missing_ids",
+        "discarded_entries",
+        "uncertain_ids"
+      ],
+      "title": "BatchRecord",
+      "type": "object"
+    },
+    "BroadeningRecord": {
+      "properties": {
+        "attempt": {
+          "description": "Search pass after broadening.",
+          "minimum": 0,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Why the search was broadened.",
+          "title": "Reason",
+          "type": "string"
+        },
+        "added_titles": {
+          "description": "Additional titles searched.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Added Titles",
+          "type": "array"
+        },
+        "widened_location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Expanded area, if any.",
+          "title": "Widened Location"
+        },
+        "new_max_days_old": {
+          "description": "Posting age window after broadening.",
+          "minimum": 0,
+          "title": "New Max Days Old",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "attempt",
+        "reason",
+        "added_titles",
+        "widened_location",
+        "new_max_days_old"
+      ],
+      "title": "BroadeningRecord",
+      "type": "object"
+    },
     "CategoryShare": {
       "properties": {
         "name": {
@@ -58,6 +168,33 @@
         "share"
       ],
       "title": "CategoryShare",
+      "type": "object"
+    },
+    "ClarificationRecord": {
+      "properties": {
+        "question": {
+          "description": "Question shown to the user.",
+          "title": "Question",
+          "type": "string"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Applied answer or null if skipped.",
+          "title": "Answer"
+        }
+      },
+      "required": [
+        "question",
+        "answer"
+      ],
+      "title": "ClarificationRecord",
       "type": "object"
     },
     "ClarifyAnswers": {
@@ -486,6 +623,14 @@
           "description": "One-line reason for the rating, grounded in the results.",
           "title": "Reason",
           "type": "string"
+        },
+        "stat_ids": {
+          "description": "Evidence keys used by the outlook.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Stat Ids",
+          "type": "array"
         }
       },
       "required": [
@@ -542,10 +687,23 @@
           "type": "string"
         },
         "n": {
-          "description": "Number of postings supporting the finding.",
+          "description": "Number of postings in the finding's calculation basis.",
           "minimum": 0,
           "title": "N",
           "type": "integer"
+        },
+        "confidence_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reason for a suggested downgrade.",
+          "title": "Confidence Note"
         },
         "stat_id": {
           "description": "Key for the supporting statistic in the evidence map.",
@@ -788,6 +946,61 @@
           },
           "title": "Top Skills",
           "type": "array"
+        },
+        "salary_band": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SalaryBand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Recommended pay interval."
+        },
+        "salary_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why a pay interval is unavailable.",
+          "title": "Salary Reason"
+        },
+        "salary_stat_ids": {
+          "description": "Pay band evidence keys.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Salary Stat Ids",
+          "type": "array"
+        },
+        "must_have_skills": {
+          "description": "Common requirements.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Have Skills",
+          "type": "array"
+        },
+        "nice_to_have_skills": {
+          "description": "Optional skills.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Nice To Have Skills",
+          "type": "array"
+        },
+        "rationale": {
+          "default": "",
+          "description": "Evidence-grounded recommendation wording.",
+          "title": "Rationale",
+          "type": "string"
         }
       },
       "required": [
@@ -850,6 +1063,102 @@
           "minimum": 0,
           "title": "Broaden Level",
           "type": "integer"
+        },
+        "qa_log": {
+          "description": "Applied answers.",
+          "items": {
+            "$ref": "#/$defs/ClarificationRecord"
+          },
+          "title": "Qa Log",
+          "type": "array"
+        },
+        "broaden_log": {
+          "description": "Search changes.",
+          "items": {
+            "$ref": "#/$defs/BroadeningRecord"
+          },
+          "title": "Broaden Log",
+          "type": "array"
+        },
+        "batch_notes": {
+          "description": "Extraction diagnostics.",
+          "items": {
+            "$ref": "#/$defs/BatchRecord"
+          },
+          "title": "Batch Notes",
+          "type": "array"
+        },
+        "fetch_errors": {
+          "description": "Safe search failure messages.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Fetch Errors",
+          "type": "array"
+        },
+        "postings_fetched": {
+          "default": 0,
+          "description": "Postings gathered before filtering.",
+          "minimum": 0,
+          "title": "Postings Fetched",
+          "type": "integer"
+        },
+        "postings_removed": {
+          "default": 0,
+          "description": "Postings removed from the sample.",
+          "minimum": 0,
+          "title": "Postings Removed",
+          "type": "integer"
+        },
+        "removal_reasons": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Removal counts.",
+          "title": "Removal Reasons",
+          "type": "object"
+        },
+        "outside_market_n": {
+          "default": 0,
+          "description": "Neighboring postings kept separately.",
+          "minimum": 0,
+          "title": "Outside Market N",
+          "type": "integer"
+        },
+        "query_count": {
+          "default": 0,
+          "description": "Executed search calls, including pages.",
+          "minimum": 0,
+          "title": "Query Count",
+          "type": "integer"
+        },
+        "locations": {
+          "description": "Areas covered by those calls.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Locations",
+          "type": "array"
+        },
+        "duration_ms": {
+          "default": 0,
+          "description": "Elapsed run time in milliseconds.",
+          "minimum": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "source": {
+          "default": "",
+          "description": "Human-readable posting source.",
+          "title": "Source",
+          "type": "string"
+        },
+        "narrative_fallback": {
+          "default": false,
+          "description": "Whether code wrote the narrative.",
+          "title": "Narrative Fallback",
+          "type": "boolean"
         }
       },
       "required": [
@@ -861,6 +1170,28 @@
         "broaden_level"
       ],
       "title": "RunNotes",
+      "type": "object"
+    },
+    "SalaryBand": {
+      "properties": {
+        "minimum": {
+          "description": "Lower rounded recommendation bound.",
+          "minimum": 0,
+          "title": "Minimum",
+          "type": "number"
+        },
+        "maximum": {
+          "description": "Upper rounded recommendation bound.",
+          "minimum": 0,
+          "title": "Maximum",
+          "type": "number"
+        }
+      },
+      "required": [
+        "minimum",
+        "maximum"
+      ],
+      "title": "SalaryBand",
       "type": "object"
     },
     "SeniorityPay": {
@@ -889,6 +1220,34 @@
           ],
           "description": "Median disclosed pay for this group.",
           "title": "Median"
+        },
+        "p40": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "40th percentile of usable pay.",
+          "title": "P40"
+        },
+        "p80": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "80th percentile of usable pay.",
+          "title": "P80"
         },
         "n": {
           "description": "Postings with usable pay supporting this group.",

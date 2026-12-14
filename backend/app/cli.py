@@ -10,6 +10,7 @@ from app.errors import ScoutError
 from app.logging import SecretRedactionFilter, configure_logging
 from app.models.domain import ClarifyAnswers, JobPosting, ParsedRequest, SearchQuery
 from app.services.llm import LLMService
+from app.services.run_files import run_directory
 from app.tools.adzuna import AdzunaClient
 
 try:
@@ -76,7 +77,7 @@ def stats_summary(state: dict) -> dict | None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Try the intake, fixture search and analysis graph."
+        description="Try the intake, fixture search, analysis and market brief."
     )
     parser.add_argument("request", nargs="?")
     parser.add_argument(
@@ -120,6 +121,16 @@ def main() -> None:
             state = runner.resume(run_id, prompt_answers(state["__interrupt__"][0].value))
         if state["status"] == "failed":
             parser.exit(1, f"{state['error_message']}\nModel calls: {state['llm_calls']}\n")
+        brief_paths = None
+        if state["status"] == "completed":
+            directory = run_directory(settings.data_dir, run_id)
+            brief_paths = {
+                name: str(directory / f"brief.{extension}")
+                for name, extension in (
+                    ("json", "json"),
+                    ("markdown", "md"),
+                )
+            }
         print(
             json.dumps(
                 {
@@ -138,6 +149,7 @@ def main() -> None:
                     "message": state["error_message"],
                     "suggestions": state["suggestions"],
                     "stats": stats_summary(state),
+                    "brief_files": brief_paths,
                 },
                 indent=2,
                 ensure_ascii=False,

@@ -11,11 +11,11 @@ from langsmith import tracing_context
 
 from app.agent.nodes.analysis import (
     analyse_batch,
-    brief_stub,
     compute_stats,
     merge_features,
     split_batches,
 )
+from app.agent.nodes.brief import finalise, write_brief
 from app.agent.nodes.clarify import apply_answers, ask_user, generate_questions
 from app.agent.nodes.intake import EMPTY_REQUEST_MESSAGE, intake_parse
 from app.agent.nodes.search import (
@@ -26,11 +26,17 @@ from app.agent.nodes.search import (
     plan_search,
 )
 from app.agent.prompts.analysis import PostingInput
-from app.agent.routing import dispatch_batches, route_after_intake, route_enough
+from app.agent.routing import (
+    dispatch_batches,
+    route_after_intake,
+    route_enough,
+    route_finalise,
+    route_report,
+)
 from app.agent.state import ScoutState
 from app.config import Settings
 from app.errors import ScoutError
-from app.models.brief import StatsBundle
+from app.models.brief import Brief, StatsBundle
 from app.models.domain import (
     ClarifyAnswers,
     ClarifyQuestion,
@@ -77,6 +83,15 @@ def build_graph(
         builder.add_node("dedupe_filter", dedupe_filter)
         builder.add_node("broaden_search", broaden_search)
         add_analysis_nodes(builder, llm, settings)
+        builder.add_node("write_brief", partial(write_brief, settings=settings, llm=llm))
+        builder.add_node("finalise", partial(finalise, settings=settings))
+        builder.add_conditional_edges(
+            "compute_stats", route_report, {"write": "write_brief", "stop": END}
+        )
+        builder.add_conditional_edges(
+            "write_brief", route_finalise, {"finalise": "finalise", "stop": END}
+        )
+        builder.add_edge("finalise", END)
         builder.add_node("insufficient_data", insufficient_data)
         builder.add_conditional_edges(
             plan_node, route_after_plan, {"fetch": "fetch_postings", "failed": END}
@@ -121,6 +136,7 @@ def build_graph(
                 PostingInput,
                 PostingFeatures,
                 StatsBundle,
+                Brief,
             )
         ]
     )
@@ -133,14 +149,11 @@ def add_analysis_nodes(builder: StateGraph, llm: LLMService, settings: Settings)
     builder.add_node("analyse_batch", partial(analyse_batch, llm=llm, limiter=limiter))
     builder.add_node("merge_features", merge_features)
     builder.add_node("compute_stats", partial(compute_stats, settings=settings))
-    builder.add_node("brief_stub", brief_stub)
     builder.add_conditional_edges(
         "split_batches", dispatch_batches, ["analyse_batch", "merge_features"]
     )
     builder.add_edge("analyse_batch", "merge_features")
     builder.add_edge("merge_features", "compute_stats")
-    builder.add_edge("compute_stats", "brief_stub")
-    builder.add_edge("brief_stub", END)
 
 
 def analyse_postings(
@@ -154,6 +167,7 @@ def analyse_postings(
     builder = StateGraph(ScoutState)
     add_analysis_nodes(builder, llm, settings)
     builder.add_edge(START, "split_batches")
+    builder.add_edge("compute_stats", END)
     with tracing_context(enabled=False):
         return builder.compile().invoke(
             {

@@ -194,13 +194,19 @@ def compensation_stats(
         if len(ids) >= 8:
             for key in ("median", "n"):
                 evidence[f"seniority_pay.{seniority}.{key}"] = sorted(ids)
+            sample = sorted(values[id_] for id_ in ids)
+            if len(ids) >= 15:
+                for key in ("p40", "p80"):
+                    evidence[f"seniority_pay.{seniority}.{key}"] = sorted(ids)
             seniority_pay.append(
                 SeniorityPay(
                     seniority=seniority,
                     n=len(ids),
                     currency=currency,
                     period=period,
-                    median=percentile(sorted(values[id_] for id_ in ids), 0.5),
+                    median=percentile(sample, 0.5),
+                    p40=percentile(sample, 0.4) if len(ids) >= 15 else None,
+                    p80=percentile(sample, 0.8) if len(ids) >= 15 else None,
                 )
             )
 

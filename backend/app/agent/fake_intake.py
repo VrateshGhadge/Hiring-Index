@@ -5,12 +5,16 @@ from langchain_core.messages import BaseMessage
 from pydantic import BaseModel
 
 from app.agent.prompts.analysis import BatchExtraction, PostingInput
+from app.agent.prompts.brief import BriefNarrative, pick_narrative
 from app.agent.prompts.clarification import QuestionSet
 from app.agent.routing import AMBIGUOUS_PLACES, find_location
 from app.models.domain import ParsedRequest, PostingFeatures, SearchPlan, SearchQuery
 
 
 def fixture_response(messages: list[BaseMessage], schema: type[BaseModel]) -> BaseModel:
+    if schema is BriefNarrative:
+        body = messages[1].text.split("<brief_options>\n", 1)[1].split("\n</brief_options>", 1)[0]
+        return pick_narrative(json.loads(body))
     if schema is BatchExtraction:
         from app.agent.nodes.analysis import mode_in, title_seniority
         from app.services.skills import known_skills
