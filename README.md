@@ -93,3 +93,38 @@ uv run --locked ruff format --check backend scripts
 ```
 
 Run a single fault scenario with `--seed <number>`. API runs write private request, batch and timing metrics to `DATA_DIR/runs/<run_id>/metrics.json`. The sample script requires explicit live mode and an approved Adzuna allowance. Keep source audits local and review the provider's data-retention and redistribution terms before publishing any posting data. See the [edge-case matrix](docs/EDGE_CASES.md) and [design notes](docs/DESIGN_NOTES.md).
+
+## Architecture and API
+
+```mermaid
+flowchart LR
+    Intake --> Clarify{Need input?}
+    Clarify -->|Yes| Pause[Interrupt and resume on same thread]
+    Clarify -->|No| Plan
+    Pause --> Plan
+    Plan --> Fetch
+    Fetch --> Dedupe
+    Dedupe --> Enough{Enough relevant postings?}
+    Enough -->|Broaden, at most twice| Fetch
+    Enough -->|Continue with available evidence| Analyse[Parallel batches]
+    Enough -->|No usable postings| Stop[Insufficient data or failure]
+    Analyse --> Validate[Compute statistics and validate brief]
+    Validate --> Export[JSON and Markdown]
+```
+
+Set `CORS_ORIGINS` to the frontend origin when serving the API separately. Keep credentials in backend `.env`; `VITE_API_BASE_URL` only sets the API origin. Offline mode uses neither provider key and `ADZUNA_HTTP_BUDGET=0` is the default. Live credentials are available from the [Adzuna developer portal](https://developer.adzuna.com/) and [OpenRouter keys](https://openrouter.ai/keys).
+
+The frontend starts runs with `POST /api/runs`, reads snapshots at `GET /api/runs/{run_id}`, and streams `GET /api/runs/{run_id}/events` with `Last-Event-ID` replay. It posts to `/api/runs/{run_id}/resume` or `/stop` as needed. `GET /api/history`, `GET /api/briefs/{brief_id}` and the brief's `/export.json` and `/export.md` routes serve completed results.
+
+## Reproduce the sample flows
+
+With the fixture backend running, use the demo client commands above with `"Data Analyst, Bangalore"` and `"Engineer, Texas"`. In the ambiguous flow, select Software Engineer and Austin. Fixture runs demonstrate the workflow and use synthetic numbers. The [saved reports and verification](samples/README.md) contain the genuine Adzuna results, including the offline Bengaluru recovery. For an approved live rerun, use the guarded command below with a provider-confirmed allowance and a fresh output path. The placeholders must be replaced before running it.
+
+```sh
+USE_FIXTURES=0 USE_FAKE_LLM=0 FALLBACK_PROVIDER=none LANGSMITH_TRACING=false \
+PYTHONPATH=backend uv run --locked python scripts/run_sample.py "<request>" \
+  --live --llm-budget 12 --adzuna-budget 6 \
+  --confirmed-adzuna-remaining <remaining> --output <new-output-path>
+```
+
+Adzuna coverage is limited to the configured supported countries. Its description snippets and missing explicit salary periods affect extraction and normalization. See the [write-up](docs/WRITEUP.md), [walkthrough](docs/DEMO_SCRIPT.md) and [assessment checklist](docs/CHECKLIST.md).

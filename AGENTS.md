@@ -1213,3 +1213,70 @@ Preserve Parts 1–8 and all original Part 9 assessment requirements.
 If these additions conflict with the original assessment, follow the Source of truth section and report the conflict.
 
 Suggest a detailed, single-line Conventional Commits message after each completed stage.
+
+
+
+## PART 10: README, design notes, write-up, demo, and optional extras
+
+**Goal:** everything a reviewer reads, and the notes you need for the interview.
+
+~~~markdown
+# PART 10 of 10: Documentation, write-up, demo prep, optional extras
+
+## Scope
+IN: README, DESIGN_NOTES, one-page write-up draft, demo script, final checklist. Optional extras only after everything else is done.
+OUT: new core features.
+
+## 1. README.md (someone else can run it in 10 minutes)
+What it does (with a screenshot of each screen), architecture diagram (Mermaid of the graph with the two conditional edges and the interrupt), state schema table,
+setup (Python version, install, `.env` from `.env.example`, how to get a free Adzuna key and an OpenRouter key), how to run backend + frontend, how to run
+offline in fixtures/fake-LLM mode, how to run tests, how to reproduce the two samples, API overview, configuration table, confidence-tag thresholds and the hiring-outlook rubric
+(with justification), known limitations (be specific: Adzuna description snippets truncated; postings measure demand not supply; predicted salaries excluded; single-worker in-memory
+state; skill extraction can miss synonyms; location coverage = Adzuna's countries; etc.).
+
+## 2. docs/DESIGN_NOTES.md (my interview cheat sheet)
+For EVERY component, in plain English: what it is, why we chose it, what breaks without it, and one alternative we rejected. Cover: StateGraph + each state field, each node,
+each conditional edge and its rule, `interrupt()` + `Command(resume=...)` + checkpointer + why the pause is two nodes, `Send` fan-out, the tool binding and `content_and_artifact`,
+structured output + retry/fallback ladder, why numbers are computed in code, confidence thresholds, outlook rubric, dedupe passes, salary normalisation, SSE design, in-memory limits.
+End with 15 likely interview questions and short honest answers (e.g. "What happens if the server restarts while paused?", "How do you know a number in the brief is right?",
+"Why 100 postings?", "What would you change for production?").
+
+## 3. docs/WRITEUP.md (one page, four headings, honest)
+- Architecture: graph + state, why this structure.
+- Human-in-the-loop: where it pauses, how resume works.
+- Failure modes: what the agent gets wrong and why (use real observations from testing and the samples; do not invent flattering ones).
+- What's next: what I would build with more time.
+Keep it to one page. I will review and edit it myself, so write in plain first-person and flag any claim I must verify.
+
+## 4. Demo walkthrough script (2-3 minutes, `docs/DEMO_SCRIPT.md`)
+Timed outline: 0:00 problem and result (the brief), 0:20 graph diagram and state, 0:50 show `interrupt`/resume in code and in the UI with "Engineer, Texas", 1:30 the tool +
+broaden loop + `Send` batching in code, 2:00 how numbers/confidence are computed and validated, 2:30 failure handling + what's next. Include the exact commands and the
+tabs/files to have open, and a fallback plan if the live API is slow (fixtures mode).
+
+## 5. Final checklist against the assessment (`docs/CHECKLIST.md`, tick each with the file/test that proves it)
+StateGraph with typed state | `interrupt()` + `Command(resume)` | MemorySaver + same-thread resume | conditional edges for both decisions | `@tool` bound to model |
+Pydantic structured output | retry/fallback on malformed output | batching for >200 postings | 2 retries max then continue and say so | confidence tags on every insight |
+exactly one outlook with a reason | JSON + Markdown output | run notes with Q&A and assumptions | edge cases handled | README + `.env.example` + no secrets |
+two samples committed | write-up | demo script | assessment PDF NOT in repo.
+
+## 6. OPTIONAL extras, do in this order, only if everything above is solid, and each must be small and well integrated
+a. **Second pause: approve/edit the search plan** (recommended in the assessment). Add an `approve_plan` node with a second `interrupt()` after `plan_search`;
+   new SSE event `interrupt.plan`; a small UI panel in the existing style listing title variants/location/date range with "Looks good" / edit chips. Skippable via config.
+b. **Long-term memory (bonus):** LangGraph `Store` (in-memory) remembering the user's preferred currency/period across runs, applied as a default and mentioned in run notes.
+c. **LangSmith tracing** behind `LANGSMITH_TRACING`, documented, off by default.
+d. **Retry/fallback model** is already done in Part 3; mention it in the write-up.
+e. **Deployment:** a single-service deploy (backend serving the built frontend), one live link; remember single worker + in-memory state.
+
+## Definition of done
+Docs complete; a fresh clone follows the README and gets both samples' flows working in fixtures mode in under 10 minutes; final checklist fully ticked or honestly marked.
+~~~
+
+---
+
+## After each part: a 60-second review checklist for you
+
+- Did the agent stay inside the part's scope?
+- Did it run the tests, and can **you** run them (exact commands in its report)?
+- Can you explain every new file in one sentence? If not, ask: *"Explain `<file>` line by line as if I'm being interviewed on it."*
+- Are there any new env vars, and are they in `.env.example`?
+- Commit with the suggested message, then paste the next part.
