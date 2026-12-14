@@ -1,0 +1,62 @@
+{
+  "$defs": {
+    "ClarifyOption": {
+      "properties": {
+        "value": {
+          "description": "Stable value submitted when this option is selected.",
+          "title": "Value",
+          "type": "string"
+        },
+        "label": {
+          "description": "Human-readable option text.",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "title": "ClarifyOption",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "id": {
+      "description": "Stable question ID used to match an answer.",
+      "title": "Id",
+      "type": "string"
+    },
+    "field": {
+      "description": "The request field that this question clarifies.",
+      "title": "Field",
+      "type": "string"
+    },
+    "title": {
+      "description": "The question shown to the user.",
+      "title": "Title",
+      "type": "string"
+    },
+    "options": {
+      "description": "Suggested answers for the user to choose from.",
+      "items": {
+        "$ref": "#/$defs/ClarifyOption"
+      },
+      "title": "Options",
+      "type": "array"
+    },
+    "allow_free_text": {
+      "default": true,
+      "description": "Whether custom answers are allowed.",
+      "title": "Allow Free Text",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "field",
+    "title"
+  ],
+  "title": "ClarifyQuestion",
+  "type": "object"
+}

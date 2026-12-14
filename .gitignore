@@ -1,3 +1,13 @@
 node_modules/
 dist/
 .DS_Store
+.env
+.env.*
+!.env.example
+data/
+__pycache__/
+*.py[cod]
+*.pdf
+.venv/
+.pytest_cache/
+.ruff_cache/

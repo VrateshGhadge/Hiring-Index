@@ -1,0 +1,921 @@
+{
+  "$defs": {
+    "Ambiguity": {
+      "properties": {
+        "field": {
+          "description": "Request field that needs clarification.",
+          "title": "Field",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the current value is missing or unclear.",
+          "title": "Reason",
+          "type": "string"
+        },
+        "severity": {
+          "description": "Whether the ambiguity warrants a pause or can use a stated assumption.",
+          "enum": [
+            "blocking",
+            "optional"
+          ],
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "reason",
+        "severity"
+      ],
+      "title": "Ambiguity",
+      "type": "object"
+    },
+    "ClarifyAnswers": {
+      "properties": {
+        "answers": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Answers by question ID, with null for an unanswered item.",
+          "title": "Answers",
+          "type": "object"
+        },
+        "free_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Additional answer in the user's words.",
+          "title": "Free Text"
+        },
+        "skipped": {
+          "default": false,
+          "description": "Whether the user chose to proceed with defaults.",
+          "title": "Skipped",
+          "type": "boolean"
+        }
+      },
+      "title": "ClarifyAnswers",
+      "type": "object"
+    },
+    "ClarifyOption": {
+      "properties": {
+        "value": {
+          "description": "Stable value submitted when this option is selected.",
+          "title": "Value",
+          "type": "string"
+        },
+        "label": {
+          "description": "Human-readable option text.",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "title": "ClarifyOption",
+      "type": "object"
+    },
+    "ClarifyQuestion": {
+      "properties": {
+        "id": {
+          "description": "Stable question ID used to match an answer.",
+          "title": "Id",
+          "type": "string"
+        },
+        "field": {
+          "description": "The request field that this question clarifies.",
+          "title": "Field",
+          "type": "string"
+        },
+        "title": {
+          "description": "The question shown to the user.",
+          "title": "Title",
+          "type": "string"
+        },
+        "options": {
+          "description": "Suggested answers for the user to choose from.",
+          "items": {
+            "$ref": "#/$defs/ClarifyOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "allow_free_text": {
+          "default": true,
+          "description": "Whether custom answers are allowed.",
+          "title": "Allow Free Text",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "field",
+        "title"
+      ],
+      "title": "ClarifyQuestion",
+      "type": "object"
+    },
+    "CompStats": {
+      "properties": {
+        "median": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Median among postings with usable disclosed pay.",
+          "title": "Median"
+        },
+        "p25": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "25th percentile of disclosed pay.",
+          "title": "P25"
+        },
+        "p75": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "75th percentile of disclosed pay.",
+          "title": "P75"
+        },
+        "disclosed_n": {
+          "description": "Relevant postings with usable employer-disclosed pay.",
+          "minimum": 0,
+          "title": "Disclosed N",
+          "type": "integer"
+        },
+        "disclosure_rate": {
+          "description": "Fraction of relevant postings with usable disclosed pay.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Disclosure Rate",
+          "type": "number"
+        },
+        "histogram": {
+          "description": "Counts grouped into pay bands.",
+          "items": {
+            "$ref": "#/$defs/HistogramBin"
+          },
+          "title": "Histogram",
+          "type": "array"
+        },
+        "currency": {
+          "description": "Currency used for all figures in this section.",
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "period": {
+          "description": "Pay period used for all figures in this section.",
+          "enum": [
+            "annual",
+            "monthly",
+            "weekly",
+            "daily",
+            "hourly"
+          ],
+          "title": "Period",
+          "type": "string"
+        }
+      },
+      "required": [
+        "median",
+        "p25",
+        "p75",
+        "disclosed_n",
+        "disclosure_rate",
+        "histogram",
+        "currency",
+        "period"
+      ],
+      "title": "CompStats",
+      "type": "object"
+    },
+    "DemandStats": {
+      "properties": {
+        "postings_n": {
+          "description": "Number of relevant, deduplicated postings analysed.",
+          "minimum": 0,
+          "title": "Postings N",
+          "type": "integer"
+        },
+        "last_7_days_n": {
+          "description": "Relevant postings published in the last seven days.",
+          "minimum": 0,
+          "title": "Last 7 Days N",
+          "type": "integer"
+        },
+        "last_30_days_n": {
+          "description": "Relevant postings published in the last 30 days.",
+          "minimum": 0,
+          "title": "Last 30 Days N",
+          "type": "integer"
+        },
+        "undated_n": {
+          "description": "Relevant postings with no usable publication date.",
+          "minimum": 0,
+          "title": "Undated N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "postings_n",
+        "last_7_days_n",
+        "last_30_days_n",
+        "undated_n"
+      ],
+      "title": "DemandStats",
+      "type": "object"
+    },
+    "EmployerStat": {
+      "properties": {
+        "name": {
+          "description": "Canonical employer name.",
+          "title": "Name",
+          "type": "string"
+        },
+        "count": {
+          "description": "Relevant postings from the employer.",
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "count"
+      ],
+      "title": "EmployerStat",
+      "type": "object"
+    },
+    "HiringOutlook": {
+      "properties": {
+        "rating": {
+          "description": "Overall hiring outlook derived from the observed evidence.",
+          "enum": [
+            "Favourable",
+            "Competitive",
+            "Hard to fill"
+          ],
+          "title": "Rating",
+          "type": "string"
+        },
+        "reason": {
+          "description": "One-line reason for the rating, grounded in the results.",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rating",
+        "reason"
+      ],
+      "title": "HiringOutlook",
+      "type": "object"
+    },
+    "HistogramBin": {
+      "properties": {
+        "lower": {
+          "description": "Lower boundary of the pay band.",
+          "minimum": 0,
+          "title": "Lower",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Upper boundary of the pay band.",
+          "minimum": 0,
+          "title": "Upper",
+          "type": "number"
+        },
+        "count": {
+          "description": "Postings assigned to the band.",
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lower",
+        "upper",
+        "count"
+      ],
+      "title": "HistogramBin",
+      "type": "object"
+    },
+    "Insight": {
+      "properties": {
+        "text": {
+          "description": "A concise finding supported by the cited statistic.",
+          "title": "Text",
+          "type": "string"
+        },
+        "confidence": {
+          "description": "Confidence assigned by code using the documented evidence thresholds.",
+          "enum": [
+            "High",
+            "Medium",
+            "Low"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "n": {
+          "description": "Number of postings supporting the finding.",
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "stat_id": {
+          "description": "Key for the supporting statistic in the evidence map.",
+          "title": "Stat Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "description": "Posting IDs that support the finding.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "confidence",
+        "n",
+        "stat_id",
+        "evidence_ids"
+      ],
+      "title": "Insight",
+      "type": "object"
+    },
+    "ParsedRequest": {
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Job title in the hiring request.",
+          "title": "Role"
+        },
+        "role_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Role group such as software or civil.",
+          "title": "Role Family"
+        },
+        "location_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Location in the user's own words.",
+          "title": "Location Text"
+        },
+        "city": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parsed city name.",
+          "title": "City"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parsed state, province or region.",
+          "title": "Region"
+        },
+        "country_code": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO 3166-1 alpha-2 code.",
+          "title": "Country Code"
+        },
+        "seniority": {
+          "default": "any",
+          "description": "Requested career level.",
+          "enum": [
+            "entry",
+            "mid",
+            "senior",
+            "lead",
+            "any"
+          ],
+          "title": "Seniority",
+          "type": "string"
+        },
+        "work_mode": {
+          "default": "any",
+          "description": "Requested work arrangement.",
+          "enum": [
+            "onsite",
+            "hybrid",
+            "remote",
+            "any"
+          ],
+          "title": "Work Mode",
+          "type": "string"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Preferred ISO 4217 currency.",
+          "title": "Currency"
+        },
+        "salary_period_pref": {
+          "default": "annual",
+          "description": "Preferred pay period.",
+          "enum": [
+            "annual",
+            "monthly",
+            "weekly",
+            "daily",
+            "hourly"
+          ],
+          "title": "Salary Period Pref",
+          "type": "string"
+        },
+        "extra_notes": {
+          "default": "",
+          "description": "Additional constraints captured from the user.",
+          "title": "Extra Notes",
+          "type": "string"
+        },
+        "ambiguities": {
+          "description": "Remaining issues in the parsed request.",
+          "items": {
+            "$ref": "#/$defs/Ambiguity"
+          },
+          "title": "Ambiguities",
+          "type": "array"
+        }
+      },
+      "title": "ParsedRequest",
+      "type": "object"
+    },
+    "Recommendation": {
+      "properties": {
+        "job_title": {
+          "description": "Suggested job title to use when advertising the role.",
+          "title": "Job Title",
+          "type": "string"
+        },
+        "salary_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lower recommended pay bound, if justified.",
+          "title": "Salary Min"
+        },
+        "salary_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Upper recommended pay bound, if justified.",
+          "title": "Salary Max"
+        },
+        "currency": {
+          "description": "Currency of the suggested pay band.",
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "period": {
+          "description": "Pay period of the suggested pay band.",
+          "enum": [
+            "annual",
+            "monthly",
+            "weekly",
+            "daily",
+            "hourly"
+          ],
+          "title": "Period",
+          "type": "string"
+        },
+        "top_skills": {
+          "description": "Skills to lead with in the job description.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Top Skills",
+          "type": "array"
+        }
+      },
+      "required": [
+        "job_title",
+        "salary_min",
+        "salary_max",
+        "currency",
+        "period",
+        "top_skills"
+      ],
+      "title": "Recommendation",
+      "type": "object"
+    },
+    "RunNotes": {
+      "properties": {
+        "questions": {
+          "description": "Clarifying questions shown during this run.",
+          "items": {
+            "$ref": "#/$defs/ClarifyQuestion"
+          },
+          "title": "Questions",
+          "type": "array"
+        },
+        "answers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClarifyAnswers"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Clarification response, if one was submitted."
+        },
+        "postings_analysed": {
+          "description": "Relevant, deduplicated postings included in analysis.",
+          "minimum": 0,
+          "title": "Postings Analysed",
+          "type": "integer"
+        },
+        "assumptions": {
+          "description": "Assumptions made to complete the search or analysis.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "limitations": {
+          "description": "Caveats and shortfalls that affect interpretation.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Limitations",
+          "type": "array"
+        },
+        "broaden_level": {
+          "description": "Number of broadened searches performed.",
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Broaden Level",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "questions",
+        "answers",
+        "postings_analysed",
+        "assumptions",
+        "limitations",
+        "broaden_level"
+      ],
+      "title": "RunNotes",
+      "type": "object"
+    },
+    "SeniorityPay": {
+      "properties": {
+        "seniority": {
+          "description": "Seniority group used to segment pay.",
+          "enum": [
+            "entry",
+            "mid",
+            "senior",
+            "lead",
+            "any"
+          ],
+          "title": "Seniority",
+          "type": "string"
+        },
+        "median": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Median disclosed pay for this group.",
+          "title": "Median"
+        },
+        "n": {
+          "description": "Postings with usable pay supporting this group.",
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "currency": {
+          "description": "Currency used for the group.",
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "period": {
+          "description": "Pay period used for the group.",
+          "enum": [
+            "annual",
+            "monthly",
+            "weekly",
+            "daily",
+            "hourly"
+          ],
+          "title": "Period",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seniority",
+        "median",
+        "n",
+        "currency",
+        "period"
+      ],
+      "title": "SeniorityPay",
+      "type": "object"
+    },
+    "SkillStat": {
+      "properties": {
+        "name": {
+          "description": "Canonical skill name after merging spelling variants.",
+          "title": "Name",
+          "type": "string"
+        },
+        "count": {
+          "description": "Relevant postings mentioning the skill, counted once per posting.",
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "share": {
+          "description": "Fraction of relevant postings mentioning the skill.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "count",
+        "share"
+      ],
+      "title": "SkillStat",
+      "type": "object"
+    },
+    "StatsBundle": {
+      "properties": {
+        "demand": {
+          "$ref": "#/$defs/DemandStats",
+          "description": "Posting volume and recency."
+        },
+        "compensation": {
+          "$ref": "#/$defs/CompStats",
+          "description": "Disclosed pay statistics."
+        },
+        "skills": {
+          "description": "Skill mentions across relevant postings.",
+          "items": {
+            "$ref": "#/$defs/SkillStat"
+          },
+          "title": "Skills",
+          "type": "array"
+        },
+        "employers": {
+          "description": "Employer posting counts.",
+          "items": {
+            "$ref": "#/$defs/EmployerStat"
+          },
+          "title": "Employers",
+          "type": "array"
+        },
+        "seniority_pay": {
+          "description": "Disclosed pay split by seniority.",
+          "items": {
+            "$ref": "#/$defs/SeniorityPay"
+          },
+          "title": "Seniority Pay",
+          "type": "array"
+        },
+        "work_modes": {
+          "description": "Distribution by work arrangement.",
+          "items": {
+            "$ref": "#/$defs/WorkModeShare"
+          },
+          "title": "Work Modes",
+          "type": "array"
+        },
+        "evidence": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "Posting IDs supporting each named statistic.",
+          "title": "Evidence",
+          "type": "object"
+        }
+      },
+      "required": [
+        "demand",
+        "compensation",
+        "skills",
+        "employers",
+        "seniority_pay",
+        "work_modes",
+        "evidence"
+      ],
+      "title": "StatsBundle",
+      "type": "object"
+    },
+    "WorkModeShare": {
+      "properties": {
+        "work_mode": {
+          "description": "Work arrangement being counted, or any if unknown.",
+          "enum": [
+            "onsite",
+            "hybrid",
+            "remote",
+            "any"
+          ],
+          "title": "Work Mode",
+          "type": "string"
+        },
+        "count": {
+          "description": "Relevant postings classified in this group.",
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "share": {
+          "description": "Fraction of relevant postings in this group.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        }
+      },
+      "required": [
+        "work_mode",
+        "count",
+        "share"
+      ],
+      "title": "WorkModeShare",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "brief_id": {
+      "description": "Stable ID of the completed market brief.",
+      "title": "Brief Id",
+      "type": "string"
+    },
+    "generated_at": {
+      "description": "Time the brief was generated.",
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "request": {
+      "$ref": "#/$defs/ParsedRequest",
+      "description": "Final scope of the hiring request."
+    },
+    "summary": {
+      "description": "Two or three sentences about this role and location.",
+      "title": "Summary",
+      "type": "string"
+    },
+    "stats": {
+      "$ref": "#/$defs/StatsBundle",
+      "description": "Computed statistics and their underlying posting IDs."
+    },
+    "insights": {
+      "description": "Evidence-backed findings and confidence levels.",
+      "items": {
+        "$ref": "#/$defs/Insight"
+      },
+      "title": "Insights",
+      "type": "array"
+    },
+    "recommendation": {
+      "$ref": "#/$defs/Recommendation",
+      "description": "Suggested title, salary band and top skills."
+    },
+    "outlook": {
+      "$ref": "#/$defs/HiringOutlook",
+      "description": "Overall outlook and the reason behind it."
+    },
+    "run_notes": {
+      "$ref": "#/$defs/RunNotes",
+      "description": "What the agent asked, analysed and assumed."
+    }
+  },
+  "required": [
+    "brief_id",
+    "generated_at",
+    "request",
+    "summary",
+    "stats",
+    "insights",
+    "recommendation",
+    "outlook",
+    "run_notes"
+  ],
+  "title": "Brief",
+  "type": "object"
+}

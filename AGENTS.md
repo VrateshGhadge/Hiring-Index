@@ -136,8 +136,8 @@ FALLBACK_PROVIDER=none, TREG_API_KEY, FALLBACK_MAX_RESULTS=100.
 - Do not edit the frontend except in Part 8. Do not build features from later parts.
 - Write tests for what you build and run them. Run the linter (`ruff`) and type-check where cheap.
 - Don't invent API behaviour: when a part says "verify", check official docs or real responses.
-- If something in the spec is ambiguous or conflicts, choose the simplest option, write the
-  decision in `docs/DESIGN_NOTES.md` (append, one short paragraph), and mention it in your report.
+- Resolve ambiguities and conflicts according to the Source of truth section. 
+  Document discretionary engineering decisions in docs/DESIGN_NOTES.md and mention them in the implementation report.
 - Finish with a report: files created/changed, key decisions + why, anything deviating from the
   prompt, how I verify it (exact commands), and open questions. Then suggest a commit message.
 
@@ -153,3 +153,71 @@ LangChain/LangGraph APIs change between versions. Before writing code that uses 
 - If the docs and the installed version disagree, trust the installed version's behaviour, write the
   difference in `docs/DESIGN_NOTES.md`, and mention it in your report.
 - Do NOT use the `deepagents` package or `create_deep_agent`. We build an explicit `StateGraph` ourselves.
+
+
+# PART 1 of 10: Scaffold, config, typed models
+
+## Scope
+IN: repo skeleton, tooling, config, error types, logging, ALL Pydantic models, FastAPI app with
+a health endpoint, test harness, `.env.example`, `.gitignore`.
+OUT: no LangGraph code, no Adzuna calls, no LLM calls, no frontend changes.
+
+## Tasks
+1. Create the repo layout from AGENTS.md. Python 3.11+, `pyproject.toml`, dependencies:
+   fastapi, uvicorn, pydantic v2, pydantic-settings, langgraph, langchain, langchain-openai,
+   langchain-core, httpx, tenacity, numpy, rapidfuzz, pytest, pytest-asyncio, respx, ruff.
+   Pin versions after installing. Use `uv` if available, otherwise venv + pip.
+2. `config.py`: pydantic-settings `Settings` reading every env var in AGENTS.md with defaults.
+   Missing Adzuna/OpenRouter keys must NOT crash import. They raise a clear `ConfigError` only
+   when a real call is attempted (so fixtures mode and tests work without keys).
+3. `errors.py`: `ScoutError(code, user_message, recoverable, details)` and subclasses:
+   `ConfigError`, `ProviderRateLimited`, `ProviderTimeout`, `ProviderError`, `UnsupportedLocation`,
+   `LLMOutputError`, `InsufficientData`, `RunCancelled`. `user_message` is always safe to show a user.
+4. Logging: structured logs with `run_id` and `node` context; a filter that redacts anything
+   matching the configured API keys.
+5. Models (Pydantic v2, with `Field(description=...)` on everything, since descriptions are
+   also fed to the LLM as schema docs). Put in `models/`:
+   - `ParsedRequest`: role (str|None), role_family (e.g. "software", "data", "civil"...), location_text,
+     city, region, country_code (ISO-2|None), seniority (entry|mid|senior|lead|any), work_mode
+     (onsite|hybrid|remote|any), currency (ISO-4217|None), salary_period_pref (annual default),
+     extra_notes, and `ambiguities: list[Ambiguity]`.
+   - `Ambiguity(field, reason, severity)`; `ClarifyOption(value, label)`;
+     `ClarifyQuestion(id, field, title, options: list[ClarifyOption], allow_free_text=True)`;
+     `ClarifyAnswers(answers: dict[str, str|None], free_text: str|None, skipped: bool)`.
+   - `SearchPlan`: title_variants, location (where), country_code, max_days_old, target_postings,
+     queries: list[SearchQuery], broaden_level (0..2), rationale.
+   - `JobPosting` (normalised, source-agnostic): id, source, title, company, location_text,
+     area: list[str], country_code, created_at (datetime|None), url, description (truncated text),
+     salary_min, salary_max, salary_is_predicted (bool), salary_currency, contract_type,
+     contract_time, category.
+   - `NormalisedSalary`: annual_min, annual_max, annual_mid, currency, period_detected,
+     converted_from_currency|None, flags: list[str] (e.g. "predicted_excluded","hourly_annualised").
+   - `PostingFeatures` (LLM output per posting): posting_id, is_relevant, relevance_reason (<=12 words),
+     seniority, work_mode, skills: list[str] (as written in the posting).
+   - Stats models (all numbers computed in code): `DemandStats`, `CompStats` (median, p25, p75,
+     disclosed_n, disclosure_rate, histogram bins, currency, period), `SkillStat(name, count, share)`,
+     `EmployerStat(name, count)`, `SeniorityPay`, `WorkModeShare`, plus a `StatsBundle` that holds them
+     and a `stat_id -> evidence posting_ids` map.
+   - Brief models (Part 6 fills them): `Insight(text, confidence: High|Medium|Low, n, stat_id, evidence_ids)`,
+     `Recommendation`, `HiringOutlook(rating: Favourable|Competitive|Hard to fill, reason)`,
+     `RunNotes`, `Brief`.
+   - Event models (Part 7 uses them): a discriminated union `RunEvent` with the types listed in Part 7.
+6. FastAPI app factory in `main.py`, CORS from config, a global exception handler that converts
+   `ScoutError` into `{code, message, recoverable}` JSON, and `GET /api/health`.
+7. Export JSON Schema for `Brief`, `ClarifyQuestion`, `RunEvent` to `docs/schemas/*.json` via a script
+   `python -m app.scripts.export_schemas` (the frontend will use them).
+8. `.env.example` (every var, no real values), `.gitignore` (.env, data/, __pycache__, node_modules,
+   *.pdf, .venv), `Makefile` or `justfile` with: install, dev, test, lint.
+9. Tests: config loads without keys; every model round-trips JSON; `ScoutError` handler returns the
+   documented shape; health endpoint returns 200.
+
+## Definition of done
+`make test` and `make lint` pass; `uvicorn app.main:app` starts with NO env keys set;
+`curl localhost:8000/api/health` returns ok; schemas exported; secret-redaction test passes.
+
+## Do not
+Add a database, auth, Docker, or any dependency not listed. Do not start Part 2.
+------
+
+Also create docs/DESIGN_NOTES.md with a short heading so later parts can append to it.
+

@@ -1,0 +1,897 @@
+{
+  "$defs": {
+    "Ambiguity": {
+      "properties": {
+        "field": {
+          "description": "Request field that needs clarification.",
+          "title": "Field",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the current value is missing or unclear.",
+          "title": "Reason",
+          "type": "string"
+        },
+        "severity": {
+          "description": "Whether the ambiguity warrants a pause or can use a stated assumption.",
+          "enum": [
+            "blocking",
+            "optional"
+          ],
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "reason",
+        "severity"
+      ],
+      "title": "Ambiguity",
+      "type": "object"
+    },
+    "Broadening": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "broadening",
+          "description": "Event name for a wider search attempt.",
+          "title": "Type",
+          "type": "string"
+        },
+        "attempt": {
+          "description": "Number of the broadened search attempt.",
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "of": {
+          "const": 3,
+          "description": "Total allowed attempts including the initial search.",
+          "title": "Of",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Why the search needed to be broadened.",
+          "title": "Reason",
+          "type": "string"
+        },
+        "added": {
+          "description": "Areas or titles added to the search.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Added",
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "attempt",
+        "of",
+        "reason",
+        "added"
+      ],
+      "title": "Broadening",
+      "type": "object"
+    },
+    "ClarifyOption": {
+      "properties": {
+        "value": {
+          "description": "Stable value submitted when this option is selected.",
+          "title": "Value",
+          "type": "string"
+        },
+        "label": {
+          "description": "Human-readable option text.",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "title": "ClarifyOption",
+      "type": "object"
+    },
+    "ClarifyQuestion": {
+      "properties": {
+        "id": {
+          "description": "Stable question ID used to match an answer.",
+          "title": "Id",
+          "type": "string"
+        },
+        "field": {
+          "description": "The request field that this question clarifies.",
+          "title": "Field",
+          "type": "string"
+        },
+        "title": {
+          "description": "The question shown to the user.",
+          "title": "Title",
+          "type": "string"
+        },
+        "options": {
+          "description": "Suggested answers for the user to choose from.",
+          "items": {
+            "$ref": "#/$defs/ClarifyOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "allow_free_text": {
+          "default": true,
+          "description": "Whether custom answers are allowed.",
+          "title": "Allow Free Text",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "field",
+        "title"
+      ],
+      "title": "ClarifyQuestion",
+      "type": "object"
+    },
+    "Feed": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "feed",
+          "description": "Event name for a row in the activity feed.",
+          "title": "Type",
+          "type": "string"
+        },
+        "t": {
+          "description": "Display time for the row, such as 00:21 or now.",
+          "title": "T",
+          "type": "string"
+        },
+        "text": {
+          "description": "Activity message shown to the user.",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "t",
+        "text"
+      ],
+      "title": "Feed",
+      "type": "object"
+    },
+    "InterruptClarify": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "interrupt.clarify",
+          "description": "Event name for the clarification pause.",
+          "title": "Type",
+          "type": "string"
+        },
+        "questions": {
+          "description": "Questions to ask.",
+          "items": {
+            "$ref": "#/$defs/ClarifyQuestion"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Questions",
+          "type": "array"
+        },
+        "parsed_so_far": {
+          "$ref": "#/$defs/ParsedRequest",
+          "description": "Request details already understood by the agent."
+        },
+        "original_text": {
+          "description": "Unmodified hiring request entered by the user.",
+          "title": "Original Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "questions",
+        "parsed_so_far",
+        "original_text"
+      ],
+      "title": "InterruptClarify",
+      "type": "object"
+    },
+    "ParsedRequest": {
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Job title in the hiring request.",
+          "title": "Role"
+        },
+        "role_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Role group such as software or civil.",
+          "title": "Role Family"
+        },
+        "location_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Location in the user's own words.",
+          "title": "Location Text"
+        },
+        "city": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parsed city name.",
+          "title": "City"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parsed state, province or region.",
+          "title": "Region"
+        },
+        "country_code": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO 3166-1 alpha-2 code.",
+          "title": "Country Code"
+        },
+        "seniority": {
+          "default": "any",
+          "description": "Requested career level.",
+          "enum": [
+            "entry",
+            "mid",
+            "senior",
+            "lead",
+            "any"
+          ],
+          "title": "Seniority",
+          "type": "string"
+        },
+        "work_mode": {
+          "default": "any",
+          "description": "Requested work arrangement.",
+          "enum": [
+            "onsite",
+            "hybrid",
+            "remote",
+            "any"
+          ],
+          "title": "Work Mode",
+          "type": "string"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Preferred ISO 4217 currency.",
+          "title": "Currency"
+        },
+        "salary_period_pref": {
+          "default": "annual",
+          "description": "Preferred pay period.",
+          "enum": [
+            "annual",
+            "monthly",
+            "weekly",
+            "daily",
+            "hourly"
+          ],
+          "title": "Salary Period Pref",
+          "type": "string"
+        },
+        "extra_notes": {
+          "default": "",
+          "description": "Additional constraints captured from the user.",
+          "title": "Extra Notes",
+          "type": "string"
+        },
+        "ambiguities": {
+          "description": "Remaining issues in the parsed request.",
+          "items": {
+            "$ref": "#/$defs/Ambiguity"
+          },
+          "title": "Ambiguities",
+          "type": "array"
+        }
+      },
+      "title": "ParsedRequest",
+      "type": "object"
+    },
+    "Progress": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "progress",
+          "description": "Event name for overall research progress.",
+          "title": "Type",
+          "type": "string"
+        },
+        "percent": {
+          "description": "Completion percentage, nondecreasing per run.",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Percent",
+          "type": "integer"
+        },
+        "step_index": {
+          "description": "One-based index of the current research step.",
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Step Index",
+          "type": "integer"
+        },
+        "elapsed_ms": {
+          "description": "Milliseconds elapsed since the run began.",
+          "minimum": 0,
+          "title": "Elapsed Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "percent",
+        "step_index",
+        "elapsed_ms"
+      ],
+      "title": "Progress",
+      "type": "object"
+    },
+    "Recap": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "recap",
+          "description": "Event name for an updated request recap.",
+          "title": "Type",
+          "type": "string"
+        },
+        "tokens": {
+          "description": "Request details shown as tokens.",
+          "items": {
+            "$ref": "#/$defs/RecapToken"
+          },
+          "title": "Tokens",
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "tokens"
+      ],
+      "title": "Recap",
+      "type": "object"
+    },
+    "RecapToken": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "Request attribute shown in this recap token.",
+          "enum": [
+            "role",
+            "location",
+            "currency",
+            "seniority",
+            "work_mode"
+          ],
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "description": "Display text for the request attribute.",
+          "title": "Label",
+          "type": "string"
+        },
+        "known": {
+          "description": "Whether a concrete value for this attribute is known.",
+          "title": "Known",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "known"
+      ],
+      "title": "RecapToken",
+      "type": "object"
+    },
+    "RunCancelled": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "run.cancelled",
+          "description": "Event name for a cancelled run.",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type"
+      ],
+      "title": "RunCancelled",
+      "type": "object"
+    },
+    "RunCompleted": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "run.completed",
+          "description": "Event name for a completed run.",
+          "title": "Type",
+          "type": "string"
+        },
+        "brief_id": {
+          "description": "Stable ID of the generated market brief.",
+          "title": "Brief Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "brief_id"
+      ],
+      "title": "RunCompleted",
+      "type": "object"
+    },
+    "RunFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "run.failed",
+          "description": "Event name for a failed run.",
+          "title": "Type",
+          "type": "string"
+        },
+        "code": {
+          "description": "Stable application error code.",
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "description": "Safe user-facing error message.",
+          "title": "Message",
+          "type": "string"
+        },
+        "recoverable": {
+          "description": "Whether the failure may succeed after retrying.",
+          "title": "Recoverable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "code",
+        "message",
+        "recoverable"
+      ],
+      "title": "RunFailed",
+      "type": "object"
+    },
+    "RunInsufficientData": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "run.insufficient_data",
+          "description": "Event name for insufficient job data.",
+          "title": "Type",
+          "type": "string"
+        },
+        "message": {
+          "description": "User-facing explanation of the data shortfall.",
+          "title": "Message",
+          "type": "string"
+        },
+        "suggestions": {
+          "description": "Ways the user can revise the search scope.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Suggestions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "message",
+        "suggestions"
+      ],
+      "title": "RunInsufficientData",
+      "type": "object"
+    },
+    "RunStarted": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "run.started",
+          "description": "Event name for a new run.",
+          "title": "Type",
+          "type": "string"
+        },
+        "started_at": {
+          "description": "ISO datetime when the research run began.",
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "started_at"
+      ],
+      "title": "RunStarted",
+      "type": "object"
+    },
+    "StepUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Sequence number increasing per run and used as the SSE ID.",
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "run_id": {
+          "description": "Stable identifier of the research run.",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ts": {
+          "description": "ISO datetime when this event was emitted.",
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "type": {
+          "const": "step.update",
+          "description": "Event name for an updated research step.",
+          "title": "Type",
+          "type": "string"
+        },
+        "step": {
+          "description": "Step in the understand, plan, fetch, dedupe, analyse, report order.",
+          "enum": [
+            "understand",
+            "plan",
+            "fetch",
+            "dedupe",
+            "analyse",
+            "report"
+          ],
+          "title": "Step",
+          "type": "string"
+        },
+        "status": {
+          "description": "Current state of this research step.",
+          "enum": [
+            "todo",
+            "active",
+            "done"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "detail": {
+          "description": "Short progress detail shown with the step.",
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "run_id",
+        "ts",
+        "type",
+        "step",
+        "status",
+        "detail"
+      ],
+      "title": "StepUpdate",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "broadening": "#/$defs/Broadening",
+      "feed": "#/$defs/Feed",
+      "interrupt.clarify": "#/$defs/InterruptClarify",
+      "progress": "#/$defs/Progress",
+      "recap": "#/$defs/Recap",
+      "run.cancelled": "#/$defs/RunCancelled",
+      "run.completed": "#/$defs/RunCompleted",
+      "run.failed": "#/$defs/RunFailed",
+      "run.insufficient_data": "#/$defs/RunInsufficientData",
+      "run.started": "#/$defs/RunStarted",
+      "step.update": "#/$defs/StepUpdate"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/RunStarted"
+    },
+    {
+      "$ref": "#/$defs/Recap"
+    },
+    {
+      "$ref": "#/$defs/StepUpdate"
+    },
+    {
+      "$ref": "#/$defs/Progress"
+    },
+    {
+      "$ref": "#/$defs/Feed"
+    },
+    {
+      "$ref": "#/$defs/Broadening"
+    },
+    {
+      "$ref": "#/$defs/InterruptClarify"
+    },
+    {
+      "$ref": "#/$defs/RunCompleted"
+    },
+    {
+      "$ref": "#/$defs/RunInsufficientData"
+    },
+    {
+      "$ref": "#/$defs/RunFailed"
+    },
+    {
+      "$ref": "#/$defs/RunCancelled"
+    }
+  ]
+}
