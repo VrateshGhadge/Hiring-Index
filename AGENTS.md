@@ -103,6 +103,20 @@ docs/                      # DESIGN_NOTES.md, WRITEUP.md, schemas
 .env.example  .gitignore  README.md
 ```
 
+## Adzuna API quota constraints
+
+- The Adzuna account is currently on the Pending Activation plan, with only 25 total test API calls.
+- Conserve the live API quota across all development parts.
+- Allow a maximum of 2 live HTTP requests for initial provider verification, one for India and one for the US.
+- Failed requests and automatic retries also count toward this budget.
+- Use fixtures and mocked HTTP responses for all remaining development and automated testing.
+- Never make additional live API calls without my explicit approval, even if valid credentials exist.
+- Report the number of live API calls made after every relevant implementation part.
+- Preserve the remaining quota for genuine sample runs, the final demonstration and the live interview.
+- Keep the optional Treg fallback disabled until explicitly approved.
+- Record these constraints in `docs/DESIGN_NOTES.md`.
+- Never present fixture data as live market research.
+
 ## Golden rules (apply to every part)
 1. NUMBERS ARE COMPUTED IN CODE. The LLM never does arithmetic, counting, medians or
    percentages. It extracts per-posting features and writes prose around numbers we hand it.
@@ -221,3 +235,146 @@ Add a database, auth, Docker, or any dependency not listed. Do not start Part 2.
 
 Also create docs/DESIGN_NOTES.md with a short heading so later parts can append to it.
 
+----
+
+## PART 2: Jobs data layer (Adzuna client, `@tool`, normalisation, dedupe, salary)
+
+**Goal:** a robust, tested path from "search terms" to clean `JobPosting` objects and normalised salaries, with no LLM involved yet.
+
+~~~markdown
+# PART 2 of 10: Jobs data layer
+
+## Scope
+IN: Adzuna client, provider interface, optional treg fallback provider, LangChain `@tool`,
+response normalisation, salary normalisation, dedupe, resilience, caching, fixtures, tests.
+OUT: no LLM calls, no graph, no API routes.
+
+## 0. Verify before coding (do this first, and record findings in docs/DESIGN_NOTES.md)
+Read the official Adzuna docs (developer.adzuna.com) and make one real call per sample region if
+keys exist (else use fixtures). Confirm and write down: the search endpoint shape and `page`
+parameter, max `results_per_page`, the supported country codes (India = `in`, US = `us`), the
+exact field names (`salary_min`, `salary_max`, `salary_is_predicted`, `created`, `redirect_url`,
+`company.display_name`, `location.display_name`, `location.area`, `category.label`,
+`contract_type`, `contract_time`, `description`), how long `description` is (it is a snippet; this
+limits skill extraction, so note it as a known limitation), whether salaries are annualised,
+and the current free-tier rate limits. Do not hard-code assumptions that differ from what you observe.
+
+If `FALLBACK_PROVIDER=treg` is wanted, ALSO verify treg.to before writing any treg code:
+- Read treg's docs for the Hirebase and JobsPipe endpoints. Confirm the exact endpoint ids,
+  request parameters (title, location, country, max results), pricing per result, and the response fields.
+- Make ONE real call each with a small result cap (our credit is under $1). Record whether the response
+  includes salary fields (min/max/currency/period), posting dates, company names, URLs, and descriptions,
+  and whether it returns Indian postings (e.g. Bengaluru) and US postings (e.g. Texas).
+- Decision rule: if salary data or Indian coverage is missing, or the terms/source look like scraping,
+  DO NOT build the treg provider. Write the finding in DESIGN_NOTES.md, leave `FALLBACK_PROVIDER=none` as the only
+  working value, and continue with the rest of this part. This is an acceptable outcome.
+- Never use treg's LinkedIn rows or any scraper-based endpoint, and never use any endpoint that returns
+  pre-computed salary/market statistics.
+
+## 1. Provider interface
+`tools/providers.py`: `JobsProvider` protocol with
+`async search(query: SearchQuery) -> ProviderPage` where `ProviderPage` has `postings`,
+`total_count`, `page`, `has_more`, `warnings`. Adzuna is the only required implementation.
+A second provider is OPTIONAL. If verified in step 0 and `FALLBACK_PROVIDER=treg`, implement it in
+`tools/treg.py` behind the same interface (Hirebase or JobsPipe only):
+- It is used only when Adzuna fails after retries, is rate-limited, or returns fewer postings than needed.
+  Put that selection logic in a small `ProviderRouter` (primary, optional fallback) that the `@tool` calls,
+  so the graph and the LLM never know which provider answered.
+- Map its fields into the same `JobPosting` model. Never leak treg's raw shape elsewhere.
+  Tag each posting with `source` ("adzuna" | "treg:hirebase" | "treg:jobspipe") so run notes can say which provider supplied what.
+- Always send a result cap (`FALLBACK_MAX_RESULTS`). Never page through large sets on treg.
+- Every treg failure (auth, balance, timeout, 4xx, 5xx, malformed) is caught, logged without secrets,
+  turned into a warning on the page, and the router continues with Adzuna's results only. A missing or empty
+  `TREG_API_KEY` simply disables the fallback with one startup log line.
+- The app must work, and every test must pass, with `FALLBACK_PROVIDER=none` and no treg key.
+- Salary fields from treg are used only if they are real posting salaries; mark `salary_is_predicted` correctly
+  or leave salary unset when unsure. Cross-provider duplicates are handled by the dedupe step below.
+
+## 2. Adzuna client (`tools/adzuna.py`)
+- `httpx.AsyncClient`, timeout from config, connection reuse.
+- Retries with `tenacity`: exponential backoff + jitter on timeouts, 5xx and 429; honour
+  `Retry-After` when present; max 4 attempts; never retry other 4xx (auth/bad params -> `ProviderError`
+  with a clear message, and no key in the message).
+- A simple client-side rate limiter (token bucket) so we stay under the documented limits.
+- In-memory TTL cache keyed by (country, what, where, days, page, results_per_page) to protect quota.
+- `USE_FIXTURES=1`: serve JSON fixtures from `tests/fixtures/adzuna/` instead of the network.
+  Create fixtures that cover: a normal page (50 results), an empty result, a page with missing
+  salaries, one with predicted salaries, one with weird/missing fields, and a 429 and a timeout case
+  (for respx-based tests). Also create a large synthetic set of ~600 postings across pages to test
+  the >200 path later. If the treg provider is built, add a small fixture set for it too
+  (`tests/fixtures/treg/`), including an error response.
+- Map unsupported country -> `UnsupportedLocation` with the list of supported countries.
+- Never trust field presence: every access defensive; a malformed single result is skipped and
+  counted in `warnings`, it must not fail the page.
+
+## 3. Normalisation to `JobPosting`
+Strip HTML from descriptions, collapse whitespace, truncate to a configurable max length,
+parse `created` to timezone-aware UTC (None if invalid), derive `currency` from country code
+(Adzuna does not return it; keep a small table: in->INR, us->USD, gb->GBP, de/fr/nl/at/be/es/it->EUR,
+ca->CAD, au->AUD, etc., covering all supported countries).
+
+## 4. The `@tool` (what the LLM sees)
+```python
+@tool(args_schema=SearchJobsInput, response_format="content_and_artifact")
+async def search_jobs(what: str, where: str, country: str, max_days_old: int = 30,
+                      page: int = 1, results_per_page: int = 50) -> tuple[str, list[JobPosting]]:
+    """Search live job postings. Returns a SHORT summary for the model and the full postings as an artifact."""
+```
+- `content` (what the model reads) is compact JSON: total_count, page, returned, has_more, number
+  with disclosed salary, 5 sample titles, warnings (including "fallback provider used" if it was). NOT the full postings (saves tokens).
+- The full list of `JobPosting` goes in the tool's `artifact` (LangChain content_and_artifact),
+  so graph code can collect it from the ToolMessage later.
+- Validate args with Pydantic (`country` must be a supported code, `page >= 1`, `results_per_page <= max`).
+  On any error return a clear text error as the tool content (the model can adapt), and raise only
+  for programmer errors.
+- Tool docstring and field descriptions must tell the model: use title variants as separate calls,
+  paginate when `has_more` and we still need postings, do not repeat identical calls.
+- The tool talks only to the `ProviderRouter`, never to Adzuna or treg directly.
+
+## 5. Salary normalisation (`services/salary.py`), pure functions, heavily tested
+- Exclude `salary_is_predicted == true`; these are NOT disclosed pay. Count them separately.
+- Treat 0, None, min>max, negative or absurd values as undisclosed (flag why).
+- One-sided ranges (only min or only max): use the single value as the midpoint, flag "one_sided".
+- Midpoint of ranges is the posting's salary; keep min/max too.
+- Period detection: inspect real data first, then implement a documented heuristic for hourly /
+  daily / weekly / monthly / annual from magnitude + currency + contract_time, and annualise
+  (hourly x2080, daily x260, weekly x52, monthly x12, state the factors in code comments).
+  Flag every conversion in `flags`. If period is genuinely uncertain, exclude the salary and flag it;
+  never guess silently.
+- Outlier handling: robust fences (e.g. 3x IQR) or per-currency sanity bounds; excluded values are
+  flagged and counted, never silently dropped.
+- Currency: all postings of a run share one country so one currency. If the user asked for a
+  different currency, convert via `services/fx.py` (free keyless FX API such as Frankfurter, with a
+  hard-coded fallback table and a short TTL cache); record the rate + date for run notes.
+- Return `NormalisedSalary | None`.
+
+## 6. Dedupe (`services/dedupe.py`)
+- Pass 1: exact on provider id and canonical URL.
+- Pass 2: normalised key (lowercased title minus seniority noise words, company normalised by
+  stripping legal suffixes like Ltd/Pvt/Inc/LLC/GmbH, location city) -> keep the most complete record
+  (has salary > longer description > newer).
+- Pass 3: fuzzy near-duplicate (rapidfuzz token_set_ratio >= 92) only within the same company + city.
+  This pass also catches the same job returned by two different providers.
+- Return `(kept, removed, reasons)` with counts by reason, because the UI shows
+  "N fetched, M removed" and run notes explain why.
+
+## Tests (must exist)
+Salary: hourly, monthly, annual, predicted, zero, min>max, one-sided, outliers, INR vs USD.
+Dedupe: exact dup, reposted same job with different URL, same title at different companies (NOT dup),
+same company different cities (NOT dup), same job from Adzuna and treg (merged). Client: 429 then success
+(honours Retry-After), timeout then success, persistent 500 -> `ProviderError`, bad key -> `ProviderError`
+without leaking the key, unsupported country, malformed result skipped. Tool: returns compact content + artifact.
+Router: with `FALLBACK_PROVIDER=none` Adzuna failure surfaces a friendly error; with the fallback enabled and Adzuna
+failing, treg results are returned and tagged; treg failing too -> clean error, no crash; treg key missing -> fallback silently disabled.
+
+## Definition of done
+All tests pass offline with no keys and `FALLBACK_PROVIDER=none`; `python -m app.scripts.try_search "Data Analyst" "Bangalore" in`
+prints a summary (live if keys exist, fixtures otherwise); DESIGN_NOTES.md records the Adzuna findings and the treg
+decision (built, or skipped and why).
+
+## Do not
+Call an LLM. Add scraping. Add a LinkedIn/Indeed source. Use any pre-computed salary/market-stats endpoint.
+Add a database. Make treg required for the app to run.
+~~~
+
+---

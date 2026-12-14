@@ -75,6 +75,11 @@ class SearchQuery(BaseModel):
         default=None, description="Location override for this query, if different from the plan."
     )
 
+    country: str | None = Field(default=None, description="Provider country code for this search.")
+    max_days_old: int = Field(default=30, ge=1, description="Maximum age of postings in days.")
+    page: int = Field(default=1, ge=1, description="One-based page number.")
+    results_per_page: int = Field(default=50, ge=1, le=50, description="Maximum rows per page.")
+
 
 class SearchPlan(BaseModel):
     title_variants: list[str] = Field(min_length=1, description="Job titles covered by the search.")
@@ -108,10 +113,17 @@ class JobPosting(BaseModel):
     description: str = Field(
         default="", description="Plain posting text, truncated by the provider adapter."
     )
-    salary_min: SalaryAmount | None = Field(default=None, description="Lower disclosed pay bound.")
-    salary_max: SalaryAmount | None = Field(default=None, description="Upper disclosed pay bound.")
+    salary_min: float | None = Field(
+        default=None, allow_inf_nan=False, description="Raw lower pay bound before validation."
+    )
+    salary_max: float | None = Field(
+        default=None, allow_inf_nan=False, description="Raw upper pay bound before validation."
+    )
     salary_is_predicted: bool = Field(
         default=False, description="Whether the provider estimated the pay."
+    )
+    salary_flags: list[str] = Field(
+        default_factory=list, description="Provider salary problems detected before normalisation."
     )
     salary_currency: CurrencyCode | None = Field(
         default=None, description="Original ISO 4217 code."

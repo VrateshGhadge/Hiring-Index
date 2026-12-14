@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     http_timeout_s: float = Field(
         default=15, gt=0, description="Provider request timeout in seconds."
     )
+    posting_description_max_chars: int = Field(default=500, ge=1, description="Posting text cap.")
     max_fetch_tool_calls: int = Field(default=8, ge=1, description="Job tool call budget.")
     use_fixtures: bool = Field(default=False, description="Use offline job and model fixtures.")
     data_dir: Path = Field(default=Path("backend/data"), description="Runtime JSON directory.")

@@ -1,0 +1,5 @@
+{"count": 3, "results": [
+  null,
+  {"id": null, "title": 99},
+  {"id": "fixture-54", "title": "Data Analyst (Finance)", "company": 4, "location": [], "category": {"label": "IT Jobs"}, "created": "invalid", "description": "<style>ignored</style><p>  SQL &amp; reports </p>", "redirect_url": "https://example.com/synthetic/54", "contract_time": "full_time", "contract_type": "permanent", "salary_min": "not-an-amount", "salary_max": 954000, "salary_is_predicted": "0"}
+]}
