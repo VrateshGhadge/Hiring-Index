@@ -56,16 +56,21 @@ def _words(value: str | None) -> list[str]:
     return re.findall(r"[^\W_]+", (value or "").casefold())
 
 
+def employer_key(company: str | None) -> str:
+    words = _words(company)
+    while words and words[-1] in LEGAL_SUFFIXES:
+        words.pop()
+    return " ".join(words)
+
+
 def _identity(posting: JobPosting) -> tuple[str, str, str]:
     title_words = _words(posting.title)
     title = " ".join(word for word in title_words if word not in TITLE_NOISE)
-    company = _words(posting.company)
-    while company and company[-1] in LEGAL_SUFFIXES:
-        company.pop()
+    company = employer_key(posting.company)
     # Adzuna's display name leads with the locality, its area ends with the locality.
     location = posting.location_text or (posting.area[-1] if posting.area else "")
     city = " ".join(_words(location.split(",", 1)[0]))
-    return title or " ".join(title_words), " ".join(company), city
+    return title or " ".join(title_words), company, city
 
 
 def _completeness(posting: JobPosting) -> tuple[bool, int, datetime]:

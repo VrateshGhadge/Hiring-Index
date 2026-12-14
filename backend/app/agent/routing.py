@@ -1,6 +1,8 @@
 import re
 from typing import Literal
 
+from langgraph.types import Send
+
 from app.models.domain import Ambiguity, ParsedRequest
 from app.tools.adzuna import CURRENCIES
 
@@ -172,3 +174,8 @@ def route_enough(
     if state["retry_count"] < min(2, max_retries) and state["fetched_count"] < max_fetched:
         return "broaden"
     return "analyse" if state["relevant_count"] else "insufficient_data"
+
+
+def dispatch_batches(state: ScoutState) -> list[Send] | Literal["merge_features"]:
+    batches = state["analysis_batches"]
+    return [Send("analyse_batch", batch) for batch in batches] if batches else "merge_features"

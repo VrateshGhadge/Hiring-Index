@@ -2,6 +2,7 @@ import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from threading import Lock
 from typing import Literal, TypeVar
 
 import httpx
@@ -12,6 +13,7 @@ from langchain_openai import ChatOpenAI
 from langsmith import tracing_context
 from openai import (
     APIConnectionError,
+    APIResponseValidationError,
     APIStatusError,
     ContentFilterFinishReasonError,
     LengthFinishReasonError,
@@ -138,13 +140,18 @@ class LLMService:
         self.fake = fake if fake is not None else FakeLLM() if settings.use_fake_llm else None
         self.factory = factory or (lambda kind: get_llm(kind, settings))
         self.models: dict[ModelKind, ChatOpenAI] = {}
+        self.model_lock = Lock()
+
+    def _model(self, kind: ModelKind) -> ChatOpenAI:
+        with self.model_lock:
+            if kind not in self.models:
+                self.models[kind] = self.factory(kind)
+            return self.models[kind]
 
     def _invoke(self, kind: ModelKind, messages: list[BaseMessage], schema: type[Schema]) -> Schema:
         if self.fake is not None:
             return self.fake.invoke(kind, messages, schema)
-        model = self.models.get(kind)
-        if model is None:
-            model = self.models[kind] = self.factory(kind)
+        model = self._model(kind)
         with tracing_context(enabled=False):
             if model.model_name.partition(":")[0] == "meta/muse-ember-1.1":
                 return model.with_structured_output(
@@ -165,9 +172,7 @@ class LLMService:
         budget.take(fallback=False)
         if self.fake is not None:
             return next(self.fake.tool_responses, AIMessage(content=""))
-        model = self.models.get("main")
-        if model is None:
-            model = self.models["main"] = self.factory("main")
+        model = self._model("main")
         try:
             with tracing_context(enabled=False):
                 return model.bind_tools([search_tool], tool_choice="auto").invoke(messages)
@@ -195,6 +200,7 @@ class LLMService:
         budget: CallBudget | None = None,
         run_id: str | None = None,
         node: str | None = None,
+        allow_fallback: bool = True,
     ) -> Schema:
         budget = budget or CallBudget()
         remaining = MAX_INPUT_CHARS
@@ -205,7 +211,7 @@ class LLMService:
             remaining -= min(remaining, len(text))
         feedback = ""
         kinds = [kind] * (min(max(retries, 0), 2) + 1)
-        if kind != "fallback":
+        if kind != "fallback" and allow_fallback:
             kinds.append("fallback")
         rejected: set[ModelKind] = set()
         attempt = 0
@@ -226,7 +232,12 @@ class LLMService:
                 feedback = (
                     "Correct response schema validation errors in: " + ", ".join(fields)[:400]
                 )
-            except (OutputParserException, LengthFinishReasonError, ContentFilterFinishReasonError):
+            except (
+                APIResponseValidationError,
+                OutputParserException,
+                LengthFinishReasonError,
+                ContentFilterFinishReasonError,
+            ):
                 feedback = "The response did not match the schema. Return one valid schema object."
             except APIConnectionError:
                 feedback = "Return one valid schema object."

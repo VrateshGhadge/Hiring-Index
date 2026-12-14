@@ -1,6 +1,7 @@
 import operator
 from typing import Annotated, TypedDict
 
+from app.agent.prompts.analysis import PostingInput
 from app.models.brief import Brief, StatsBundle
 from app.models.domain import (
     ClarifyAnswers,
@@ -17,6 +18,23 @@ from app.models.events import RunStatus
 class QAEntry(TypedDict):
     question: str
     answer: str | None
+
+
+class AnalysisBatch(TypedDict):
+    run_id: str
+    index: int
+    scope: ParsedRequest
+    rows: list[PostingInput]
+    quota: int
+
+
+class BatchNote(TypedDict):
+    index: int
+    model_calls: int
+    fallback: str | None
+    missing_ids: list[str]
+    discarded_entries: int
+    uncertain_ids: list[str]
 
 
 class ScoutState(TypedDict):
@@ -47,8 +65,13 @@ class ScoutState(TypedDict):
     # Broadening writes these fields. Fetch routing and the brief read them.
     retry_count: int
     broaden_log: list[dict]
-    # Parallel analysis nodes append features. Statistics reads them.
+    # Split reserves the prompt rows and call quota consumed by the Send routing edge.
+    analysis_batches: list[AnalysisBatch]
+    # Parallel workers append results and diagnostics. Merge resolves them after fan-in.
     batch_features: Annotated[list[PostingFeatures], operator.add]
+    batch_notes: Annotated[list[BatchNote], operator.add]
+    # Merge indexes features by ID for compute_stats.
+    features_by_id: dict[str, PostingFeatures]
     # Statistics writes stats. The brief node reads stats and writes brief for callers.
     stats: StatsBundle | None
     brief: Brief | None

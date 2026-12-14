@@ -186,6 +186,9 @@ def test_duplicate_heavy_data_and_neighbor_counts():
     assert state["relevant_count"] == 100
     assert len(state["outside_market"]) == 4
     assert len(state["postings"]) == 100
+    assert state["stats"].demand.postings_n == 100
+    market_ids = set(state["stats"].evidence["demand.postings_n"])
+    assert market_ids.isdisjoint(posting.id for posting in state["outside_market"])
     assert state["fetched_count"] == 292 and state["removed_count"] == 188
     assert state["dedupe_report"]["provider_id"] == 180
     assert state["dedupe_report"]["off_target_title"] == 6

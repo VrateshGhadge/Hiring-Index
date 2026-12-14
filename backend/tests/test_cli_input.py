@@ -66,6 +66,7 @@ def test_questions_wait_for_fresh_terminal_input():
             read_until(b'"reached_plan": true')
             assert b'"role": "Civil Engineer"' in output
             assert b'"city": "Houston"' in output
+            read_until(b"\n}\r\n")
             assert process.wait(timeout=5) == 0
         finally:
             os.close(start_write)

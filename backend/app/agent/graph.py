@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from functools import partial
+from threading import BoundedSemaphore
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
@@ -8,25 +9,34 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 from langsmith import tracing_context
 
+from app.agent.nodes.analysis import (
+    analyse_batch,
+    brief_stub,
+    compute_stats,
+    merge_features,
+    split_batches,
+)
 from app.agent.nodes.clarify import apply_answers, ask_user, generate_questions
 from app.agent.nodes.intake import EMPTY_REQUEST_MESSAGE, intake_parse
 from app.agent.nodes.search import (
-    analyse_stub,
     broaden_search,
     dedupe_filter,
     fetch_postings,
     insufficient_data,
     plan_search,
 )
-from app.agent.routing import route_after_intake, route_enough
+from app.agent.prompts.analysis import PostingInput
+from app.agent.routing import dispatch_batches, route_after_intake, route_enough
 from app.agent.state import ScoutState
 from app.config import Settings
 from app.errors import ScoutError
+from app.models.brief import StatsBundle
 from app.models.domain import (
     ClarifyAnswers,
     ClarifyQuestion,
     JobPosting,
     ParsedRequest,
+    PostingFeatures,
     SearchPlan,
     SearchQuery,
 )
@@ -66,9 +76,7 @@ def build_graph(
         )
         builder.add_node("dedupe_filter", dedupe_filter)
         builder.add_node("broaden_search", broaden_search)
-        builder.add_node(
-            "analyse_stub", partial(analyse_stub, minimum=settings.min_relevant_postings)
-        )
+        add_analysis_nodes(builder, llm, settings)
         builder.add_node("insufficient_data", insufficient_data)
         builder.add_conditional_edges(
             plan_node, route_after_plan, {"fetch": "fetch_postings", "failed": END}
@@ -83,14 +91,13 @@ def build_graph(
                 max_fetched=settings.max_postings_fetch,
             ),
             {
-                "analyse": "analyse_stub",
+                "analyse": "split_batches",
                 "broaden": "broaden_search",
                 "insufficient_data": "insufficient_data",
                 "failed": END,
             },
         )
         builder.add_edge("broaden_search", "fetch_postings")
-        builder.add_edge("analyse_stub", END)
         builder.add_edge("insufficient_data", END)
     builder.add_edge(START, "intake_parse")
     builder.add_conditional_edges(
@@ -111,18 +118,65 @@ def build_graph(
                 JobPosting,
                 SearchPlan,
                 SearchQuery,
+                PostingInput,
+                PostingFeatures,
+                StatsBundle,
             )
         ]
     )
     return builder.compile(checkpointer=MemorySaver(serde=serialiser))
 
 
+def add_analysis_nodes(builder: StateGraph, llm: LLMService, settings: Settings) -> None:
+    limiter = BoundedSemaphore(settings.batch_concurrency)
+    builder.add_node("split_batches", partial(split_batches, settings=settings))
+    builder.add_node("analyse_batch", partial(analyse_batch, llm=llm, limiter=limiter))
+    builder.add_node("merge_features", merge_features)
+    builder.add_node("compute_stats", partial(compute_stats, settings=settings))
+    builder.add_node("brief_stub", brief_stub)
+    builder.add_conditional_edges(
+        "split_batches", dispatch_batches, ["analyse_batch", "merge_features"]
+    )
+    builder.add_edge("analyse_batch", "merge_features")
+    builder.add_edge("merge_features", "compute_stats")
+    builder.add_edge("compute_stats", "brief_stub")
+    builder.add_edge("brief_stub", END)
+
+
+def analyse_postings(
+    settings: Settings,
+    llm: LLMService,
+    run_id: str,
+    parsed: ParsedRequest,
+    postings: list[JobPosting],
+) -> dict:
+    """Run the normal analysis nodes on already scoped fixture rows, bypassing provider search."""
+    builder = StateGraph(ScoutState)
+    add_analysis_nodes(builder, llm, settings)
+    builder.add_edge(START, "split_batches")
+    with tracing_context(enabled=False):
+        return builder.compile().invoke(
+            {
+                "run_id": run_id,
+                "parsed": parsed,
+                "postings": postings,
+                "removed_count": 0,
+                "started_at": datetime.now(UTC).isoformat(),
+                "assumptions": [],
+                "llm_calls": 0,
+                "status": "running",
+                "dedupe_report": {},
+            },
+            {"max_concurrency": settings.batch_concurrency},
+        )
+
+
 def route_after_plan(state: ScoutState) -> str:
     return "failed" if state["status"] == "failed" else "fetch"
 
 
-def _config(run_id: str) -> RunnableConfig:
-    return {"configurable": {"thread_id": run_id}}
+def _config(run_id: str, concurrency: int) -> RunnableConfig:
+    return {"configurable": {"thread_id": run_id}, "max_concurrency": concurrency}
 
 
 class IntakeRunner:
@@ -134,6 +188,7 @@ class IntakeRunner:
         router: ProviderRouter | None = None,
         intake_only: bool = False,
     ) -> None:
+        self.concurrency = settings.batch_concurrency
         self.graph = build_graph(
             llm or LLMService(settings), settings, router=router, intake_only=intake_only
         )
@@ -142,7 +197,7 @@ class IntakeRunner:
         text = text.strip()
         if not text:
             raise ScoutError(code="empty_request", user_message=EMPTY_REQUEST_MESSAGE)
-        config = _config(run_id)
+        config = _config(run_id, self.concurrency)
         if self.graph.get_state(config).values:
             raise ScoutError(code="duplicate_run", user_message="That run already exists.")
         state: ScoutState = {
@@ -161,7 +216,10 @@ class IntakeRunner:
             "fetch_errors": [],
             "retry_count": 0,
             "broaden_log": [],
+            "analysis_batches": [],
             "batch_features": [],
+            "batch_notes": [],
+            "features_by_id": {},
             "stats": None,
             "brief": None,
             "status": "running",
@@ -185,7 +243,7 @@ class IntakeRunner:
             return self.graph.invoke(state, config)
 
     def resume(self, run_id: str, answers: ClarifyAnswers) -> dict:
-        config = _config(run_id)
+        config = _config(run_id, self.concurrency)
         checkpoint = self.graph.get_state(config)
         if not checkpoint.values:
             raise ScoutError(code="unknown_run", user_message="That research run was not found.")

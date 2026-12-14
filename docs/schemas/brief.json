@@ -31,6 +31,35 @@
       "title": "Ambiguity",
       "type": "object"
     },
+    "CategoryShare": {
+      "properties": {
+        "name": {
+          "description": "Provider category label.",
+          "title": "Name",
+          "type": "string"
+        },
+        "count": {
+          "description": "Relevant postings in this category.",
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "share": {
+          "description": "Fraction of postings with a known category in this group.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "count",
+        "share"
+      ],
+      "title": "CategoryShare",
+      "type": "object"
+    },
     "ClarifyAnswers": {
       "properties": {
         "answers": {
@@ -173,25 +202,32 @@
           "title": "P75"
         },
         "disclosed_n": {
-          "description": "Relevant postings with usable employer-disclosed pay.",
+          "description": "Relevant postings with employer-disclosed pay, including unusable amounts.",
           "minimum": 0,
           "title": "Disclosed N",
           "type": "integer"
         },
         "disclosure_rate": {
-          "description": "Fraction of relevant postings with usable disclosed pay.",
+          "description": "Fraction of relevant postings with employer-disclosed pay.",
           "maximum": 1,
           "minimum": 0,
           "title": "Disclosure Rate",
           "type": "number"
         },
         "histogram": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/HistogramBin"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "Counts grouped into pay bands.",
-          "items": {
-            "$ref": "#/$defs/HistogramBin"
-          },
-          "title": "Histogram",
-          "type": "array"
+          "title": "Histogram"
         },
         "currency": {
           "description": "Currency used for all figures in this section.",
@@ -210,6 +246,115 @@
           ],
           "title": "Period",
           "type": "string"
+        },
+        "usable_n": {
+          "default": 0,
+          "description": "Disclosed salaries with a valid comparable midpoint.",
+          "minimum": 0,
+          "title": "Usable N",
+          "type": "integer"
+        },
+        "missing_n": {
+          "default": 0,
+          "description": "Postings with neither disclosed nor predicted pay.",
+          "minimum": 0,
+          "title": "Missing N",
+          "type": "integer"
+        },
+        "unverified_n": {
+          "default": 0,
+          "description": "Pay observations with unknown origin.",
+          "minimum": 0,
+          "title": "Unverified N",
+          "type": "integer"
+        },
+        "predicted_n": {
+          "default": 0,
+          "description": "Postings whose pay was estimated by the provider.",
+          "minimum": 0,
+          "title": "Predicted N",
+          "type": "integer"
+        },
+        "minimum": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Smallest normalized salary midpoint.",
+          "title": "Minimum"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Largest normalized salary midpoint.",
+          "title": "Maximum"
+        },
+        "bin_start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lower edge of the first pay band.",
+          "title": "Bin Start"
+        },
+        "bin_width": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Shared width of the histogram pay bands.",
+          "title": "Bin Width"
+        },
+        "excluded": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Count of salary observations excluded under each reason.",
+          "title": "Excluded",
+          "type": "object"
+        },
+        "limitations": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Reasons that specific compensation statistics are unavailable.",
+          "title": "Limitations",
+          "type": "object"
+        },
+        "fx_notes": {
+          "description": "Dated exchange-rate sources used to make salaries comparable.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Fx Notes",
+          "type": "array"
         }
       },
       "required": [
@@ -250,6 +395,35 @@
           "minimum": 0,
           "title": "Undated N",
           "type": "integer"
+        },
+        "median_age_days": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Median elapsed whole days for postings with a usable publication date.",
+          "title": "Median Age Days"
+        },
+        "last_7_days_share": {
+          "default": 0,
+          "description": "Fraction of all relevant postings published less than seven days ago.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Last 7 Days Share",
+          "type": "number"
+        },
+        "last_30_days_share": {
+          "default": 0,
+          "description": "Fraction of all relevant postings published less than 30 days ago.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Last 30 Days Share",
+          "type": "number"
         }
       },
       "required": [
@@ -273,6 +447,20 @@
           "minimum": 0,
           "title": "Count",
           "type": "integer"
+        },
+        "share": {
+          "default": 0,
+          "description": "Fraction of all relevant postings from this employer.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        },
+        "is_staffing_agency": {
+          "default": false,
+          "description": "Whether the company name identifies staffing or recruiting activity.",
+          "title": "Is Staffing Agency",
+          "type": "boolean"
         }
       },
       "required": [
@@ -808,6 +996,42 @@
           "title": "Work Modes",
           "type": "array"
         },
+        "top_employers_share": {
+          "default": 0,
+          "description": "Fraction of relevant postings from the eight highest-volume employers.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Top Employers Share",
+          "type": "number"
+        },
+        "categories": {
+          "description": "Provider categories among postings with a known category.",
+          "items": {
+            "$ref": "#/$defs/CategoryShare"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "category_known_n": {
+          "default": 0,
+          "description": "Relevant postings that reported a provider category.",
+          "minimum": 0,
+          "title": "Category Known N",
+          "type": "integer"
+        },
+        "work_mode_known_n": {
+          "default": 0,
+          "description": "Relevant postings that reported a usable work arrangement.",
+          "minimum": 0,
+          "title": "Work Mode Known N",
+          "type": "integer"
+        },
+        "synthetic": {
+          "default": false,
+          "description": "Whether the statistics include synthetic fixture data.",
+          "title": "Synthetic",
+          "type": "boolean"
+        },
         "evidence": {
           "additionalProperties": {
             "items": {
@@ -852,7 +1076,7 @@
           "type": "integer"
         },
         "share": {
-          "description": "Fraction of relevant postings in this group.",
+          "description": "Fraction of postings with a known work mode in this group.",
           "maximum": 1,
           "minimum": 0,
           "title": "Share",

@@ -36,6 +36,14 @@ class ExchangeRate:
         return f"1 {self.base} = {self.rate:.8g} {self.quote} ({self.source}, {self.date})."
 
 
+def dated_rate(base: str, quote: str) -> ExchangeRate | None:
+    if base != quote and base in ECB_RATES and quote in ECB_RATES:
+        return ExchangeRate(
+            base, quote, ECB_RATES[quote] / ECB_RATES[base], ECB_DATE, "ECB fallback"
+        )
+    return None
+
+
 class FxClient:
     def __init__(self, client: httpx.AsyncClient, *, live: bool = False) -> None:
         self.client = client
@@ -54,10 +62,7 @@ class FxClient:
         if cached and cached[0] > monotonic():
             return cached[1]
         rate = await self._fetch(base, quote) if self.live else None
-        if rate is None and base in ECB_RATES and quote in ECB_RATES:
-            rate = ExchangeRate(
-                base, quote, ECB_RATES[quote] / ECB_RATES[base], ECB_DATE, "ECB fallback"
-            )
+        rate = rate or dated_rate(base, quote)
         if rate is not None:
             if len(self.cache) >= 64:
                 self.cache.pop(next(iter(self.cache)))

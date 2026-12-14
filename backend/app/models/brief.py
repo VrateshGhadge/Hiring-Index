@@ -23,6 +23,17 @@ class DemandStats(BaseModel):
     last_7_days_n: Count = Field(description="Relevant postings published in the last seven days.")
     last_30_days_n: Count = Field(description="Relevant postings published in the last 30 days.")
     undated_n: Count = Field(description="Relevant postings with no usable publication date.")
+    median_age_days: float | None = Field(
+        default=None,
+        description="Median elapsed whole days for postings with a usable publication date.",
+    )
+    last_7_days_share: Share = Field(
+        default=0,
+        description="Fraction of all relevant postings published less than seven days ago.",
+    )
+    last_30_days_share: Share = Field(
+        default=0, description="Fraction of all relevant postings published less than 30 days ago."
+    )
 
 
 class HistogramBin(BaseModel):
@@ -37,13 +48,48 @@ class CompStats(BaseModel):
     )
     p25: SalaryAmount | None = Field(description="25th percentile of disclosed pay.")
     p75: SalaryAmount | None = Field(description="75th percentile of disclosed pay.")
-    disclosed_n: Count = Field(description="Relevant postings with usable employer-disclosed pay.")
-    disclosure_rate: Share = Field(
-        description="Fraction of relevant postings with usable disclosed pay."
+    disclosed_n: Count = Field(
+        description="Relevant postings with employer-disclosed pay, including unusable amounts."
     )
-    histogram: list[HistogramBin] = Field(description="Counts grouped into pay bands.")
+    disclosure_rate: Share = Field(
+        description="Fraction of relevant postings with employer-disclosed pay."
+    )
+    histogram: list[HistogramBin] | None = Field(description="Counts grouped into pay bands.")
     currency: CurrencyCode = Field(description="Currency used for all figures in this section.")
     period: SalaryPeriod = Field(description="Pay period used for all figures in this section.")
+    usable_n: Count = Field(
+        default=0, description="Disclosed salaries with a valid comparable midpoint."
+    )
+    missing_n: Count = Field(
+        default=0, description="Postings with neither disclosed nor predicted pay."
+    )
+    unverified_n: Count = Field(default=0, description="Pay observations with unknown origin.")
+    predicted_n: Count = Field(
+        default=0, description="Postings whose pay was estimated by the provider."
+    )
+    minimum: SalaryAmount | None = Field(
+        default=None, description="Smallest normalized salary midpoint."
+    )
+    maximum: SalaryAmount | None = Field(
+        default=None, description="Largest normalized salary midpoint."
+    )
+    bin_start: SalaryAmount | None = Field(
+        default=None, description="Lower edge of the first pay band."
+    )
+    bin_width: SalaryAmount | None = Field(
+        default=None, description="Shared width of the histogram pay bands."
+    )
+    excluded: dict[str, Count] = Field(
+        default_factory=dict, description="Count of salary observations excluded under each reason."
+    )
+    limitations: dict[str, str] = Field(
+        default_factory=dict,
+        description="Reasons that specific compensation statistics are unavailable.",
+    )
+    fx_notes: list[str] = Field(
+        default_factory=list,
+        description="Dated exchange-rate sources used to make salaries comparable.",
+    )
 
 
 class SkillStat(BaseModel):
@@ -57,6 +103,13 @@ class SkillStat(BaseModel):
 class EmployerStat(BaseModel):
     name: str = Field(description="Canonical employer name.")
     count: Count = Field(description="Relevant postings from the employer.")
+    share: Share = Field(
+        default=0, description="Fraction of all relevant postings from this employer."
+    )
+    is_staffing_agency: bool = Field(
+        default=False,
+        description="Whether the company name identifies staffing or recruiting activity.",
+    )
 
 
 class SeniorityPay(BaseModel):
@@ -70,7 +123,13 @@ class SeniorityPay(BaseModel):
 class WorkModeShare(BaseModel):
     work_mode: WorkMode = Field(description="Work arrangement being counted, or any if unknown.")
     count: Count = Field(description="Relevant postings classified in this group.")
-    share: Share = Field(description="Fraction of relevant postings in this group.")
+    share: Share = Field(description="Fraction of postings with a known work mode in this group.")
+
+
+class CategoryShare(BaseModel):
+    name: str = Field(description="Provider category label.")
+    count: Count = Field(description="Relevant postings in this category.")
+    share: Share = Field(description="Fraction of postings with a known category in this group.")
 
 
 class StatsBundle(BaseModel):
@@ -80,6 +139,23 @@ class StatsBundle(BaseModel):
     employers: list[EmployerStat] = Field(description="Employer posting counts.")
     seniority_pay: list[SeniorityPay] = Field(description="Disclosed pay split by seniority.")
     work_modes: list[WorkModeShare] = Field(description="Distribution by work arrangement.")
+    top_employers_share: Share = Field(
+        default=0,
+        description="Fraction of relevant postings from the eight highest-volume employers.",
+    )
+    categories: list[CategoryShare] = Field(
+        default_factory=list,
+        description="Provider categories among postings with a known category.",
+    )
+    category_known_n: Count = Field(
+        default=0, description="Relevant postings that reported a provider category."
+    )
+    work_mode_known_n: Count = Field(
+        default=0, description="Relevant postings that reported a usable work arrangement."
+    )
+    synthetic: bool = Field(
+        default=False, description="Whether the statistics include synthetic fixture data."
+    )
     evidence: dict[str, list[str]] = Field(
         description="Posting IDs supporting each named statistic."
     )

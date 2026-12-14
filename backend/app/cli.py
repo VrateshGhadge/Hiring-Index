@@ -1,14 +1,16 @@
 import argparse
+import asyncio
 import json
 import sys
 from uuid import uuid4
 
-from app.agent.graph import IntakeRunner
+from app.agent.graph import IntakeRunner, analyse_postings
 from app.config import Settings
 from app.errors import ScoutError
 from app.logging import SecretRedactionFilter, configure_logging
-from app.models.domain import ClarifyAnswers
+from app.models.domain import ClarifyAnswers, JobPosting, ParsedRequest, SearchQuery
 from app.services.llm import LLMService
+from app.tools.adzuna import AdzunaClient
 
 try:
     import termios
@@ -51,13 +53,43 @@ def prompt_answers(payload: dict) -> ClarifyAnswers:
     )
 
 
+async def analysis_fixture(settings: Settings) -> list[JobPosting]:
+    provider = AdzunaClient(settings, None)
+    query = SearchQuery(what="synthetic large", where="Bangalore", country="in")
+    postings = []
+    while True:
+        page = await provider.search(query)
+        postings.extend(page.postings)
+        if not page.has_more:
+            return postings
+        query = query.model_copy(update={"page": query.page + 1})
+
+
+def stats_summary(state: dict) -> dict | None:
+    stats = state.get("stats")
+    if stats is None:
+        return None
+    result = stats.model_dump(mode="json", exclude={"evidence"})
+    result["audit_run_id"] = state["run_id"]
+    return result
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Try the intake and fixture search graph.")
-    parser.add_argument("request")
+    parser = argparse.ArgumentParser(
+        description="Try the intake, fixture search and analysis graph."
+    )
+    parser.add_argument("request", nargs="?")
+    parser.add_argument(
+        "--analysis-fixture",
+        action="store_true",
+        help="Analyse all 600 synthetic rows using FakeLLM.",
+    )
     parser.add_argument(
         "--fake-llm", action="store_true", help="Use deterministic offline responses."
     )
     args = parser.parse_args()
+    if bool(args.request) == args.analysis_fixture:
+        parser.error("Provide a request or select --analysis-fixture.")
     settings = Settings().model_copy(
         update={
             "use_fixtures": True,
@@ -65,12 +97,24 @@ def main() -> None:
             "langsmith_tracing": False,
         }
     )
-    if args.fake_llm:
+    if args.fake_llm or args.analysis_fixture:
         settings = settings.model_copy(update={"use_fake_llm": True})
     configure_logging(SecretRedactionFilter(settings.api_secrets()))
     try:
-        runner = IntakeRunner(settings, LLMService(settings))
+        llm = LLMService(settings)
         run_id = str(uuid4())
+        if args.analysis_fixture:
+            postings = asyncio.run(analysis_fixture(settings))
+            parsed = ParsedRequest(
+                role="Data Analyst",
+                city="Bengaluru",
+                country_code="IN",
+                currency="INR",
+            )
+            state = analyse_postings(settings, llm, run_id, parsed, postings)
+            print(json.dumps(stats_summary(state), indent=2, ensure_ascii=False))
+            return
+        runner = IntakeRunner(settings, llm)
         state = runner.start(run_id, args.request)
         if state.get("__interrupt__"):
             state = runner.resume(run_id, prompt_answers(state["__interrupt__"][0].value))
@@ -93,6 +137,7 @@ def main() -> None:
                     "broaden_log": state["broaden_log"],
                     "message": state["error_message"],
                     "suggestions": state["suggestions"],
+                    "stats": stats_summary(state),
                 },
                 indent=2,
                 ensure_ascii=False,

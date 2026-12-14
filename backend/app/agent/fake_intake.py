@@ -1,14 +1,35 @@
+import json
 import re
 
 from langchain_core.messages import BaseMessage
 from pydantic import BaseModel
 
+from app.agent.prompts.analysis import BatchExtraction, PostingInput
 from app.agent.prompts.clarification import QuestionSet
 from app.agent.routing import AMBIGUOUS_PLACES, find_location
-from app.models.domain import ParsedRequest, SearchPlan, SearchQuery
+from app.models.domain import ParsedRequest, PostingFeatures, SearchPlan, SearchQuery
 
 
 def fixture_response(messages: list[BaseMessage], schema: type[BaseModel]) -> BaseModel:
+    if schema is BatchExtraction:
+        from app.agent.nodes.analysis import mode_in, title_seniority
+        from app.services.skills import known_skills
+
+        body = messages[1].text.split("<postings>\n", 1)[1].split("\n</postings>", 1)[0]
+        rows = [PostingInput.model_validate(item) for item in json.loads(body)]
+        return BatchExtraction(
+            features=[
+                PostingFeatures(
+                    posting_id=row.id,
+                    is_relevant=True,
+                    relevance_reason="Matches fixture search scope.",
+                    seniority=title_seniority(row.title),
+                    work_mode=mode_in(row.title + " " + row.description),
+                    skills=sorted(known_skills(row.title + " " + row.description)),
+                )
+                for row in rows
+            ]
+        )
     if schema is QuestionSet:
         from app.agent.nodes.clarify import default_questions
 

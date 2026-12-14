@@ -64,6 +64,17 @@ def related(variant: str, canonical: str) -> bool:
     return bool(candidate & reference) and not ((candidate & DISTINCT) - reference)
 
 
+def clearly_off_target(title: str, variants: list[str]) -> bool:
+    tokens = words(title)
+    recognisable = DISTINCT | (GENERIC_ROLES - {"specialist"}) | {"nurse"}
+    return bool(
+        variants
+        and len(tokens) >= 2
+        and tokens & recognisable
+        and all(not related(title, variant) for variant in variants)
+    )
+
+
 def allowed_variant(variant: str, role: str, seniority: str) -> bool:
     candidate, reference = words(variant), words(role)
     if variant.casefold() in {title.casefold() for title in SYNONYMS.get(role.casefold(), [])}:
@@ -336,14 +347,9 @@ def dedupe_filter(state: ScoutState) -> dict:
         if posting.country_code and posting.country_code != plan.country_code:
             excluded["outside_country"] += 1
             continue
-        title = words(posting.title)
-        if title and all(not related(posting.title, variant) for variant in plan.title_variants):
-            # A generic title still has a possible match. Drop only a recognizably different role.
-            if len(title) >= 2 and title & (
-                DISTINCT | {"manager", "analyst", "scientist", "engineer", "developer", "nurse"}
-            ):
-                excluded["off_target_title"] += 1
-                continue
+        if clearly_off_target(posting.title, plan.title_variants):
+            excluded["off_target_title"] += 1
+            continue
         location = " ".join([posting.location_text or "", *posting.area]).casefold()
         alias = find_location(location)
         known_area = LOCATIONS.get(alias or "")
@@ -432,16 +438,6 @@ def broaden_search(state: ScoutState) -> dict:
         "retry_count": level,
         "broaden_log": [*state["broaden_log"], entry],
     }
-
-
-def analyse_stub(state: ScoutState, minimum: int) -> dict:
-    assumptions = list(state["assumptions"])
-    if state["relevant_count"] < minimum:
-        assumptions.append(
-            f"Proceeding with {state['relevant_count']} in-market postings, below the "
-            f"{minimum}-posting minimum. Salary estimates may have low confidence."
-        )
-    return {"reached_analysis": True, "assumptions": assumptions}
 
 
 def insufficient_data(_: ScoutState) -> dict:
