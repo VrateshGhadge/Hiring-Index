@@ -1,0 +1,62 @@
+1 run.started
+2 step.update
+3 progress
+4 recap
+5 interrupt.clarify
+6 recap
+7 step.update
+8 step.update
+9 progress
+10 feed
+11 step.update
+12 step.update
+13 progress
+14 feed
+15 progress
+16 feed
+17 progress
+18 feed
+19 progress
+20 feed
+21 progress
+22 feed
+23 progress
+24 feed
+25 progress
+26 step.update
+27 step.update
+28 progress
+29 step.update
+30 step.update
+31 progress
+32 broadening
+33 feed
+34 progress
+35 step.update
+36 step.update
+37 progress
+38 step.update
+39 step.update
+40 progress
+41 feed
+42 feed
+43 step.update
+44 step.update
+45 progress
+46 step.update
+47 progress
+48 run.completed
+Model attempts: 11
+Adzuna HTTP attempts: 6
+Local audit: runs/645362ef2eaa41a4b32f3ed881bbc5d1/postings.json and evidence.json
+Postings describe demand. Applicant counts, hires and time-to-fill are unknown.
+Adzuna provides truncated descriptions, so skill mentions can be missed.
+Adzuna search results lack explicit salary-period metadata, so period detection is heuristic.
+Salary figures use usable employer-disclosed pay. Disclosure can skew the sample.
+Salary ranges use midpoints. Annualization uses 2,080 hours, 260 days, 52 weeks or 12 months.
+Skill matching relies on posting text and can miss synonyms.
+Search finished below the target of 300 postings.
+Provider-predicted salaries were excluded from compensation estimates.
+Analysis batch 1 used fallback (llm_rate_limited).
+Analysis batch 2 used fallback (llm_budget_exhausted).
+Short posting snippets can understate some skill mentions.

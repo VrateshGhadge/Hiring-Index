@@ -1,0 +1,74 @@
+[
+  {
+    "questions": [
+      {
+        "id": "role",
+        "field": "role",
+        "title": "Which engineering discipline are you targeting?",
+        "options": [
+          {
+            "value": "software",
+            "label": "Software Engineer"
+          },
+          {
+            "value": "civil",
+            "label": "Civil Engineer"
+          },
+          {
+            "value": "mechanical",
+            "label": "Mechanical Engineer"
+          },
+          {
+            "value": "electrical",
+            "label": "Electrical Engineer"
+          },
+          {
+            "value": "chemical",
+            "label": "Chemical Engineer"
+          },
+          {
+            "value": "other",
+            "label": "Other engineering discipline"
+          }
+        ],
+        "allow_free_text": true
+      },
+      {
+        "id": "location",
+        "field": "location",
+        "title": "Which Texas metro area should we focus on?",
+        "options": [
+          {
+            "value": "austin",
+            "label": "Austin"
+          },
+          {
+            "value": "dallas_fort_worth",
+            "label": "Dallas–Fort Worth"
+          },
+          {
+            "value": "houston",
+            "label": "Houston"
+          },
+          {
+            "value": "san_antonio",
+            "label": "San Antonio"
+          },
+          {
+            "value": "anywhere_tx",
+            "label": "Anywhere in Texas"
+          }
+        ],
+        "allow_free_text": true
+      }
+    ],
+    "answers": {
+      "answers": {
+        "role": "software",
+        "location": "austin"
+      },
+      "free_text": null,
+      "skipped": false
+    }
+  }
+]

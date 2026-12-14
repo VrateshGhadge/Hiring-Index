@@ -188,3 +188,7 @@ The sample script checks explicit live invocation, provider allowance, model bud
 Proposed for a separately approved 9B: first verify with fixture postings and cap a representative end-to-end run at 12 OpenRouter attempts and zero Adzuna requests. Approve only the additional troubleshooting calls needed. For separately approved live samples, confirm the account balance first, then use at most six Adzuna HTTP requests and 12 OpenRouter attempts per sample as a starting cap, including retries. Two sample runs at that cap would use at most 12 of the estimated 23 remaining Adzuna requests, leaving an estimated 11. Preserve a successful sample immediately to avoid reruns. This is a proposal, and the provider balance has not been queried or confirmed.
 
 Part 9A research API usage was OpenRouter 0, Adzuna 0, Treg 0 and FX 0. The two dependency audits accessed their separate advisory services.
+
+## Parts 9B and 9C. Combined live samples
+
+The operator approved the two live samples in place of a separate live fixture run. The Texas sample completed live. Bengaluru timed out after spending its six-request Adzuna allowance, then was recovered offline using the deterministic brief generator with zero additional API requests. The original Bengaluru run status remains failed. Live usage, fallback behavior, timings and evidence checks are recorded in the [sample verification notes](../samples/README.md). No application changes or Part 10 work were performed.

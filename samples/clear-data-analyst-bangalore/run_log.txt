@@ -1,0 +1,13 @@
+Original live run timed out during narrative generation after 300.001 seconds.
+Original live calls: 11 OpenRouter attempts and 6 Adzuna HTTP requests.
+Recovery: zero API calls. Deterministic extraction and narrative, all evidence associations matched.
+Local audit: runs/1cc80091f3384d449116b7762eaf7969/postings.json, evidence.json, metrics.json.
+Verified: 145 relevant postings, 59 in the last seven days, 8 disclosed salaries, 8 usable salaries, INR 1,525,000 annual median.
+Postings describe demand. Applicant counts, hires and time-to-fill are unknown.
+Adzuna provides truncated descriptions, so skill mentions can be missed.
+Adzuna search results lack explicit salary-period metadata, so period detection is heuristic.
+Salary figures use usable employer-disclosed pay. Disclosure can skew the sample.
+Salary ranges use midpoints. Annualization uses 2,080 hours, 260 days, 52 weeks or 12 months.
+Skill matching relies on posting text and can miss synonyms.
+Search finished below the target of 300 postings.
+Basic brief. Narrative generation fell back to deterministic wording.
