@@ -189,7 +189,13 @@ def fit_page(query: SearchQuery, available: int) -> SearchQuery:
 
 
 async def _fetch_round(
-    state: ScoutState, llm: LLMService, settings: Settings, router: ProviderRouter, write
+    state: ScoutState,
+    llm: LLMService,
+    settings: Settings,
+    router: ProviderRouter,
+    write,
+    *,
+    stream_counts: bool = False,
 ) -> dict:
     plan = state["plan"]
     if plan is None:
@@ -216,7 +222,8 @@ async def _fetch_round(
         if not fallback:
             try:
                 allowed = json.dumps([item.model_dump() for item in ready.values()])
-                reply = llm.choose_search_tools(
+                reply = await asyncio.to_thread(
+                    llm.choose_search_tools,
                     [*messages, HumanMessage(f"Currently available queries: {allowed}")],
                     tool,
                     budget,
@@ -296,6 +303,8 @@ async def _fetch_round(
                     f"{returned}{fixture} postings.{kept} {total} fetched so far."
                 )
             write({"type": "feed", "t": "now", "text": message})
+            if stream_counts:
+                write({"type": "fetch.count", "postings": total})
             if not fallback:
                 messages.append(ToolMessage(content=content, tool_call_id=call_id))
     failure = {}
@@ -332,6 +341,12 @@ def fetch_postings(
     state: ScoutState, llm: LLMService, settings: Settings, router: ProviderRouter
 ) -> dict:
     return asyncio.run(_fetch_round(state, llm, settings, router, get_stream_writer()))
+
+
+async def fetch_postings_async(
+    state: ScoutState, llm: LLMService, settings: Settings, router: ProviderRouter
+) -> dict:
+    return await _fetch_round(state, llm, settings, router, get_stream_writer(), stream_counts=True)
 
 
 def dedupe_filter(state: ScoutState) -> dict:

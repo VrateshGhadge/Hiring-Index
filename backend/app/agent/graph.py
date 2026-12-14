@@ -22,6 +22,7 @@ from app.agent.nodes.search import (
     broaden_search,
     dedupe_filter,
     fetch_postings,
+    fetch_postings_async,
     insufficient_data,
     plan_search,
 )
@@ -61,6 +62,7 @@ def build_graph(
     *,
     router: ProviderRouter | None = None,
     intake_only: bool = False,
+    managed: bool = False,
 ):
     builder = StateGraph(ScoutState)
     builder.add_node("intake_parse", partial(intake_parse, llm=llm))
@@ -78,13 +80,19 @@ def build_graph(
         router = router or ProviderRouter(AdzunaClient(settings, None, market_fixtures=True))
         builder.add_node(plan_node, partial(plan_search, llm=llm, settings=settings))
         builder.add_node(
-            "fetch_postings", partial(fetch_postings, llm=llm, settings=settings, router=router)
+            "fetch_postings",
+            partial(
+                fetch_postings_async if managed else fetch_postings,
+                llm=llm,
+                settings=settings,
+                router=router,
+            ),
         )
         builder.add_node("dedupe_filter", dedupe_filter)
         builder.add_node("broaden_search", broaden_search)
         add_analysis_nodes(builder, llm, settings)
         builder.add_node("write_brief", partial(write_brief, settings=settings, llm=llm))
-        builder.add_node("finalise", partial(finalise, settings=settings))
+        builder.add_node("finalise", partial(finalise, settings=settings, persist=not managed))
         builder.add_conditional_edges(
             "compute_stats", route_report, {"write": "write_brief", "stop": END}
         )
@@ -193,6 +201,48 @@ def _config(run_id: str, concurrency: int) -> RunnableConfig:
     return {"configurable": {"thread_id": run_id}, "max_concurrency": concurrency}
 
 
+def initial_state(run_id: str, text: str) -> ScoutState:
+    return {
+        "run_id": run_id,
+        "request_text": text,
+        "parsed": ParsedRequest(),
+        "questions": [],
+        "answers": None,
+        "clarify_rounds": 0,
+        "assumptions": [],
+        "qa_log": [],
+        "plan": None,
+        "raw_postings": [],
+        "postings": [],
+        "dedupe_report": {},
+        "fetch_errors": [],
+        "retry_count": 0,
+        "broaden_log": [],
+        "analysis_batches": [],
+        "batch_features": [],
+        "batch_notes": [],
+        "features_by_id": {},
+        "stats": None,
+        "brief": None,
+        "status": "running",
+        "started_at": datetime.now(UTC).isoformat(),
+        "llm_calls": 0,
+        "error_message": None,
+        "reached_plan": False,
+        "fetched_queries": [],
+        "successful_pages": 0,
+        "posting_scopes": {},
+        "fetched_count": 0,
+        "removed_count": 0,
+        "relevant_count": 0,
+        "outside_market": [],
+        "suggestions": [],
+        "reached_analysis": False,
+        "failure_code": None,
+        "recoverable": False,
+    }
+
+
 class IntakeRunner:
     def __init__(
         self,
@@ -214,45 +264,7 @@ class IntakeRunner:
         config = _config(run_id, self.concurrency)
         if self.graph.get_state(config).values:
             raise ScoutError(code="duplicate_run", user_message="That run already exists.")
-        state: ScoutState = {
-            "run_id": run_id,
-            "request_text": text,
-            "parsed": ParsedRequest(),
-            "questions": [],
-            "answers": None,
-            "clarify_rounds": 0,
-            "assumptions": [],
-            "qa_log": [],
-            "plan": None,
-            "raw_postings": [],
-            "postings": [],
-            "dedupe_report": {},
-            "fetch_errors": [],
-            "retry_count": 0,
-            "broaden_log": [],
-            "analysis_batches": [],
-            "batch_features": [],
-            "batch_notes": [],
-            "features_by_id": {},
-            "stats": None,
-            "brief": None,
-            "status": "running",
-            "started_at": datetime.now(UTC).isoformat(),
-            "llm_calls": 0,
-            "error_message": None,
-            "reached_plan": False,
-            "fetched_queries": [],
-            "successful_pages": 0,
-            "posting_scopes": {},
-            "fetched_count": 0,
-            "removed_count": 0,
-            "relevant_count": 0,
-            "outside_market": [],
-            "suggestions": [],
-            "reached_analysis": False,
-            "failure_code": None,
-            "recoverable": False,
-        }
+        state = initial_state(run_id, text)
         with tracing_context(enabled=False):
             return self.graph.invoke(state, config)
 

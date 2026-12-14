@@ -294,7 +294,7 @@ def save_reports(path: Path, json_output: str, markdown: str) -> None:
         raise
 
 
-def finalise(state: ScoutState, settings: Settings) -> dict:
+def finalise(state: ScoutState, settings: Settings, *, persist: bool = True) -> dict:
     candidate, stats = state["brief"], state["stats"]
     if candidate is None or stats is None:
         return brief_failure(state, "The completed market brief was unavailable.")
@@ -305,7 +305,8 @@ def finalise(state: ScoutState, settings: Settings) -> dict:
         json_output = brief_to_json(brief)
         verify_audit(path, stats, state["postings"])
         markdown = brief_to_markdown(brief)
-        save_reports(path, json_output, markdown)
+        if persist:
+            save_reports(path, json_output, markdown)
     except (OSError, ValidationError, ValueError):
         return brief_failure(state, "The validated market brief could not be saved.")
     return {"status": "completed", "brief": brief}

@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     nice_to_have_skill_share: float = Field(
         default=0.15, ge=0, le=1, description="Optional skill share."
     )
+    max_active_runs: int = Field(default=5, ge=1, description="Concurrent research executions.")
+    run_timeout_s: float = Field(default=300, gt=0, description="Active execution budget per run.")
+    pause_timeout_s: float = Field(
+        default=1800, gt=0, description="Clarification expiry in seconds."
+    )
+    sse_heartbeat_s: float = Field(default=15, gt=0, description="SSE heartbeat interval.")
     use_fake_llm: bool = Field(default=False, description="Use the deterministic offline model.")
     use_fixtures: bool = Field(default=True, description="Use offline job fixtures.")
     data_dir: Path = Field(default=Path("backend/data"), description="Runtime JSON directory.")

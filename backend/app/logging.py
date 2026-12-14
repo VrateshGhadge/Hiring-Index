@@ -23,7 +23,7 @@ class SecretRedactionFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         record.msg = self.redact(record.getMessage())
         record.args = ()
-        for name in ("run_id", "node", "stack_info", "name"):
+        for name in ("run_id", "request_id", "node", "stack_info", "name"):
             value = getattr(record, name, None)
             if value is not None:
                 setattr(record, name, self.redact(str(value)))
@@ -45,6 +45,8 @@ class JsonLogFormatter(logging.Formatter):
             "run_id": getattr(record, "run_id", None),
             "node": getattr(record, "node", None),
         }
+        if request_id := getattr(record, "request_id", None):
+            payload["request_id"] = request_id
         if record.exc_text:
             payload["exception"] = record.exc_text
         if record.stack_info:

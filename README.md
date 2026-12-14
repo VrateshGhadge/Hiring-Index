@@ -45,3 +45,18 @@ Confidence starts at High for findings with at least 50 observations, Medium at 
 The outlook is a directional proxy for observed posting demand. It uses posting volume, employer concentration, recency and pay dispersion. Actual candidate supply, applicant volume, hiring outcomes and time-to-fill are unknown. The CLI can produce a synthetic report for review. The browser workflow and report delivery API are future parts.
 
 See the [design notes](docs/DESIGN_NOTES.md) for the scoring thresholds, recommendation rules and limitations.
+
+## Run the research API with fixtures
+
+```sh
+USE_FIXTURES=1 USE_FAKE_LLM=1 FALLBACK_PROVIDER=none LANGSMITH_TRACING=false make dev
+```
+
+In a second shell:
+
+```sh
+uv run --locked python scripts/demo_client.py "Backend Engineer in Bangalore"
+uv run --locked python scripts/demo_client.py "Engineer, Texas"
+```
+
+Use one Uvicorn worker. Runs, clarification checkpoints and SSE replay are held in memory. A restart expires those run URLs. Completed briefs and history are stored under `DATA_DIR` and remain available after restart.

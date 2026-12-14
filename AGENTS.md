@@ -739,3 +739,74 @@ narrative exists in the stats; a test proves the validator rejects an injected f
 ## Do not
 Let the LLM set confidence, choose the outlook label, or compute figures. Return a brief with a missing outlook.
 ~~~
+
+
+
+## PART 7: API layer, run manager, live events (SSE), history
+
+**Goal:** expose the graph to the frontend with a contract that matches the 4 screens exactly.
+
+~~~markdown
+# PART 7 of 10: API, run manager, SSE events, history
+
+## Scope
+IN: run manager, REST + SSE endpoints, event emission from the graph, pause/resume/stop, history store, export endpoints.
+OUT: frontend changes.
+
+## Constraints
+Single uvicorn worker (the `MemorySaver` is in-process; document this). Runs execute as background asyncio tasks. Finished briefs persist as JSON in
+`DATA_DIR/briefs/`; in-flight state lives only in memory (a server restart loses paused runs: the API must return a clear 404 `run_expired`).
+
+## Endpoints
+| Method + path | Purpose |
+|---|---|
+| `POST /api/runs` `{request_text}` -> `{run_id}` | validate (non-empty, max ~1000 chars), create run, start the graph in the background |
+| `GET /api/runs/{id}` | current snapshot: status, parsed request tokens, step states, percent, elapsed, pending questions if paused, brief_id if done |
+| `GET /api/runs/{id}/events` | SSE stream; replays past events then streams live; supports `Last-Event-ID` for reconnects; heartbeat every 15 s |
+| `POST /api/runs/{id}/resume` `{answers, free_text, skipped}` | resume with `Command(resume=...)`; 409 if the run is not paused; idempotent on double-click |
+| `POST /api/runs/{id}/stop` | cancel the task, status `cancelled`; safe if already finished |
+| `GET /api/briefs/{brief_id}` | the `Brief` JSON |
+| `GET /api/briefs/{brief_id}/export.json` and `/export.md` | file downloads with `Content-Disposition` |
+| `GET /api/history?limit=10` | recent briefs: `{id, title, meta, created_at}` (title like "Backend Engineer, Bengaluru (remote)", meta like "Today · 312 postings") |
+| `GET /api/health` | from Part 1 |
+
+## Event types (SSE `event:` name + JSON data; also persisted in-memory per run for replay)
+- `run.started {run_id, started_at}`
+- `recap {tokens: [{key: role|location|currency|seniority|work_mode, label, known: bool}]}` (known=false renders as a dashed "unknown" chip)
+- `step.update {step: understand|plan|fetch|dedupe|analyse|report, status: todo|active|done, detail}` (6 steps, exactly these names, they map to the UI's 6 stages)
+- `progress {percent, step_index (1..6), elapsed_ms}`: percent is computed from fixed stage weights + fetch fraction; it never decreases
+- `feed {t, text}` (the "Live activity" lines, newest first in the UI; examples: "Query 1 of 4 'backend engineer' -> 41 postings")
+- `broadening {attempt, of, reason, added: [str]}` ("attempt 2 of 3" = initial + 2 retries)
+- `interrupt.clarify {questions: [ClarifyQuestion], parsed_so_far, original_text}` then status `needs_input`
+- `run.completed {brief_id}`
+- `run.insufficient_data {message, suggestions: [str]}`
+- `run.failed {code, message, recoverable}`
+- `run.cancelled {}`
+Nodes emit these through `get_stream_writer()`/callbacks into the run's event list; do not put UI strings in business logic beyond the `detail`/`text` fields.
+
+## Details to get right
+- Graph execution: `astream(..., stream_mode=["updates","custom"])`; detect the interrupt from the stream (`__interrupt__`) and surface it as `interrupt.clarify`.
+- Resume uses the same `thread_id` and continues emitting events on the same SSE stream.
+- Stop: cancel the asyncio task, drop in-flight LLM/HTTP calls, emit `run.cancelled`, never leave a run in `active`.
+- Concurrency: N simultaneous runs are isolated by `thread_id`; add a per-run lock around resume; cap concurrent runs (e.g. 5) with a clear 429 message.
+- Persist the finished `Brief` and a history index entry atomically (write temp file then rename). Corrupt/missing files -> skip that entry, do not crash `/history`.
+- Timeouts: a run exceeding a max duration (config, default 5 min) ends `failed` with `recoverable=true`; a paused run waits indefinitely but expires from memory after 30 min.
+- Error mapping: `ScoutError` -> JSON `{code, message, recoverable}`; validation errors -> 422 with field messages; unknown run -> 404 `run_expired`; no raw tracebacks.
+- Log request ids and run ids; never log keys or full posting text.
+
+## Tests
+Use `httpx.AsyncClient` + fixtures + FakeLLM:
+clear request streams started -> ... -> completed in order; ambiguous request emits `interrupt.clarify`, `GET /runs/{id}` shows `needs_input`,
+`resume` continues to completed; double resume -> second is a no-op or 409 without corrupting state; resume on a completed run -> 409;
+stop mid-fetch -> cancelled; SSE reconnect with `Last-Event-ID` replays only missed events; two concurrent runs do not mix events;
+history lists newest first; exports return correct content types; an unknown id returns 404 `run_expired`.
+
+## Definition of done
+`curl -N` against `/events` shows a full realistic event stream for both sample requests with fixtures; a tiny script `scripts/demo_client.py`
+drives start -> (answer questions) -> download brief, printing events.
+
+## Do not
+Add a database, websockets, auth, or background-job infrastructure.
+~~~
+
+---
