@@ -14,7 +14,7 @@ def offline(fake: FakeLLM | None = None) -> tuple[IntakeRunner, FakeLLM]:
         _env_file=None, use_fake_llm=True, use_fixtures=True, fallback_provider="none"
     )
     fake = fake or FakeLLM()
-    return IntakeRunner(settings, LLMService(settings, fake=fake)), fake
+    return IntakeRunner(settings, LLMService(settings, fake=fake), intake_only=True), fake
 
 
 def test_clear_request_skips_pause():

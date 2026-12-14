@@ -160,3 +160,15 @@ def route_after_intake(state: ScoutState) -> Literal["clarify", "plan", "failed"
     ):
         return "clarify"
     return "plan"
+
+
+def route_enough(
+    state: ScoutState, minimum: int, max_retries: int, max_fetched: int
+) -> Literal["analyse", "broaden", "insufficient_data", "failed"]:
+    if state["status"] == "failed":
+        return "failed"
+    if state["relevant_count"] >= minimum:
+        return "analyse"
+    if state["retry_count"] < min(2, max_retries) and state["fetched_count"] < max_fetched:
+        return "broaden"
+    return "analyse" if state["relevant_count"] else "insufficient_data"

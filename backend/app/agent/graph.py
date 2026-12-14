@@ -10,19 +10,42 @@ from langsmith import tracing_context
 
 from app.agent.nodes.clarify import apply_answers, ask_user, generate_questions
 from app.agent.nodes.intake import EMPTY_REQUEST_MESSAGE, intake_parse
-from app.agent.routing import route_after_intake
+from app.agent.nodes.search import (
+    analyse_stub,
+    broaden_search,
+    dedupe_filter,
+    fetch_postings,
+    insufficient_data,
+    plan_search,
+)
+from app.agent.routing import route_after_intake, route_enough
 from app.agent.state import ScoutState
 from app.config import Settings
 from app.errors import ScoutError
-from app.models.domain import ClarifyAnswers, ClarifyQuestion, ParsedRequest
+from app.models.domain import (
+    ClarifyAnswers,
+    ClarifyQuestion,
+    JobPosting,
+    ParsedRequest,
+    SearchPlan,
+    SearchQuery,
+)
 from app.services.llm import LLMService
+from app.tools.adzuna import AdzunaClient
+from app.tools.providers import ProviderRouter
 
 
 def plan_stub(_: ScoutState) -> dict:
     return {"reached_plan": True}
 
 
-def build_graph(llm: LLMService, settings: Settings):
+def build_graph(
+    llm: LLMService,
+    settings: Settings,
+    *,
+    router: ProviderRouter | None = None,
+    intake_only: bool = False,
+):
     builder = StateGraph(ScoutState)
     builder.add_node("intake_parse", partial(intake_parse, llm=llm))
     builder.add_node(
@@ -31,24 +54,71 @@ def build_graph(llm: LLMService, settings: Settings):
     )
     builder.add_node("ask_user", ask_user)
     builder.add_node("apply_answers", partial(apply_answers, llm=llm))
-    builder.add_node("plan_stub", plan_stub)
+    plan_node = "plan_stub" if intake_only else "plan_search"
+    if intake_only:
+        builder.add_node(plan_node, plan_stub)
+        builder.add_edge(plan_node, END)
+    else:
+        router = router or ProviderRouter(AdzunaClient(settings, None, market_fixtures=True))
+        builder.add_node(plan_node, partial(plan_search, llm=llm, settings=settings))
+        builder.add_node(
+            "fetch_postings", partial(fetch_postings, llm=llm, settings=settings, router=router)
+        )
+        builder.add_node("dedupe_filter", dedupe_filter)
+        builder.add_node("broaden_search", broaden_search)
+        builder.add_node(
+            "analyse_stub", partial(analyse_stub, minimum=settings.min_relevant_postings)
+        )
+        builder.add_node("insufficient_data", insufficient_data)
+        builder.add_conditional_edges(
+            plan_node, route_after_plan, {"fetch": "fetch_postings", "failed": END}
+        )
+        builder.add_edge("fetch_postings", "dedupe_filter")
+        builder.add_conditional_edges(
+            "dedupe_filter",
+            partial(
+                route_enough,
+                minimum=settings.min_relevant_postings,
+                max_retries=settings.max_broaden_retries,
+                max_fetched=settings.max_postings_fetch,
+            ),
+            {
+                "analyse": "analyse_stub",
+                "broaden": "broaden_search",
+                "insufficient_data": "insufficient_data",
+                "failed": END,
+            },
+        )
+        builder.add_edge("broaden_search", "fetch_postings")
+        builder.add_edge("analyse_stub", END)
+        builder.add_edge("insufficient_data", END)
     builder.add_edge(START, "intake_parse")
     builder.add_conditional_edges(
         "intake_parse",
         route_after_intake,
-        {"clarify": "generate_questions", "plan": "plan_stub", "failed": END},
+        {"clarify": "generate_questions", "plan": plan_node, "failed": END},
     )
     builder.add_edge("generate_questions", "ask_user")
     builder.add_edge("ask_user", "apply_answers")
-    builder.add_edge("apply_answers", "plan_stub")
-    builder.add_edge("plan_stub", END)
+    builder.add_edge("apply_answers", plan_node)
     serialiser = JsonPlusSerializer(
         allowed_msgpack_modules=[
             (model.__module__, model.__name__)
-            for model in (ParsedRequest, ClarifyQuestion, ClarifyAnswers)
+            for model in (
+                ParsedRequest,
+                ClarifyQuestion,
+                ClarifyAnswers,
+                JobPosting,
+                SearchPlan,
+                SearchQuery,
+            )
         ]
     )
     return builder.compile(checkpointer=MemorySaver(serde=serialiser))
+
+
+def route_after_plan(state: ScoutState) -> str:
+    return "failed" if state["status"] == "failed" else "fetch"
 
 
 def _config(run_id: str) -> RunnableConfig:
@@ -56,8 +126,17 @@ def _config(run_id: str) -> RunnableConfig:
 
 
 class IntakeRunner:
-    def __init__(self, settings: Settings, llm: LLMService | None = None) -> None:
-        self.graph = build_graph(llm or LLMService(settings), settings)
+    def __init__(
+        self,
+        settings: Settings,
+        llm: LLMService | None = None,
+        *,
+        router: ProviderRouter | None = None,
+        intake_only: bool = False,
+    ) -> None:
+        self.graph = build_graph(
+            llm or LLMService(settings), settings, router=router, intake_only=intake_only
+        )
 
     def start(self, run_id: str, text: str) -> dict:
         text = text.strip()
@@ -90,6 +169,17 @@ class IntakeRunner:
             "llm_calls": 0,
             "error_message": None,
             "reached_plan": False,
+            "fetched_queries": [],
+            "successful_pages": 0,
+            "posting_scopes": {},
+            "fetched_count": 0,
+            "removed_count": 0,
+            "relevant_count": 0,
+            "outside_market": [],
+            "suggestions": [],
+            "reached_analysis": False,
+            "failure_code": None,
+            "recoverable": False,
         }
         with tracing_context(enabled=False):
             return self.graph.invoke(state, config)

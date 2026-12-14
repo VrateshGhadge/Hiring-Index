@@ -52,7 +52,7 @@ def prompt_answers(payload: dict) -> ClarifyAnswers:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Try the intake and clarification graphs.")
+    parser = argparse.ArgumentParser(description="Try the intake and fixture search graph.")
     parser.add_argument("request")
     parser.add_argument(
         "--fake-llm", action="store_true", help="Use deterministic offline responses."
@@ -84,6 +84,15 @@ def main() -> None:
                     "qa_log": state["qa_log"],
                     "reached_plan": state["reached_plan"],
                     "model_calls": state["llm_calls"],
+                    "status": state["status"],
+                    "data_source": "Synthetic fixtures",
+                    "fetched_count": state["fetched_count"],
+                    "removed_count": state["removed_count"],
+                    "relevant_count": state["relevant_count"],
+                    "outside_market_count": len(state["outside_market"]),
+                    "broaden_log": state["broaden_log"],
+                    "message": state["error_message"],
+                    "suggestions": state["suggestions"],
                 },
                 indent=2,
                 ensure_ascii=False,

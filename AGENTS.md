@@ -493,3 +493,93 @@ Implement fetching/analysis/brief. Do the pause inside a node that also calls th
 ~~~
 
 ---
+
+
+
+## PART 4: Search plan, tool-calling fetch, dedupe, "enough postings?" and the broaden loop
+
+**Goal:** the second routing decision and the real data gathering.
+
+~~~markdown
+# PART 4 of 10: Plan, fetch (tool calling), dedupe, enough-postings decision, broaden loop
+
+## Scope
+IN: `plan_search`, `fetch_postings` (LLM + bound `search_jobs` tool), `dedupe_filter`,
+`check_enough` routing, `broaden_search`, progress event emission hooks.
+OUT: analysis, brief, API routes, frontend.
+
+## Graph shape (replace `plan_stub`)
+```
+(clear or answered) -> plan_search -> fetch_postings -> dedupe_filter -> [route_enough]
+      route_enough == "analyse"  -> analyse_stub
+      route_enough == "broaden"  -> broaden_search -> fetch_postings   (max MAX_BROADEN_RETRIES = 2)
+```
+`route_enough(state)` is a pure function in `routing.py`:
+- relevant_count >= MIN_RELEVANT_POSTINGS (default 100) -> "analyse".
+- else if retry_count < MAX_BROADEN_RETRIES -> "broaden".
+- else -> "analyse" and append to `assumptions`/`broaden_log` that we proceeded with fewer postings than the target.
+- Hard stop: if there are 0 postings after retries -> route to a terminal `insufficient_data` node
+  (status = insufficient_data, friendly message with suggestions, no invented brief).
+Because niche roles may never reach 100, the pipeline must still produce a useful (low-confidence) brief for small n.
+
+## plan_search
+LLM structured call -> `SearchPlan`: 2 to 4 title variants (the canonical title, common synonyms,
+seniority-prefixed variant only if seniority given), `where` string in the provider's expected form,
+country code, `max_days_old` (default 30), `target_postings` (TARGET_POSTINGS), plus a one-sentence
+rationale shown in the UI feed. Never invent titles unrelated to the role. Cap variants and queries.
+
+## fetch_postings (the tool-calling agent step)
+- Bind `search_jobs` to the main LLM (`bind_tools`). Run a small bounded loop (use LangGraph's
+  prebuilt `ToolNode` or an explicit loop): the model receives the plan and decides which calls to make
+  (which title variants, how many pages). Enforce hard limits in code: MAX_FETCH_TOOL_CALLS per
+  round, MAX_POSTINGS_FETCH total, no identical repeated call, stop when the target is reached or `has_more` is false.
+- Collect full postings from each ToolMessage `artifact`, not from the model's text. Append to
+  `raw_postings` (reducer). Tool errors/timeouts become entries in `fetch_errors` and the loop continues
+  with what it has. If EVERY call failed -> raise `ProviderError`/`ProviderRateLimited` with a friendly
+  message; run ends `failed` (recoverable=true, "try again in a minute").
+- If the model returns no tool calls on the first turn, or produces malformed calls, fall back to a
+  deterministic plan-driven fetch so the graph never stalls. Log that the fallback was used.
+- Emit progress events through `get_stream_writer()` after each call, with the exact running totals
+  (e.g. "Query 1 of 4 'backend engineer' -> 41 postings", "Fetching page 2 of ~4, 187 postings so far").
+
+## dedupe_filter
+- Run the Part 2 dedupe over `raw_postings`; store `postings` and `dedupe_report`.
+- Cheap relevance pre-filter by title tokens against the title variants (drop obvious off-target such as
+  "Sales Manager" when searching "Backend Engineer"). The precise relevance judgement happens per posting in Part 5,
+  so keep this conservative: when unsure, KEEP the posting.
+- Compute and store: `fetched_count`, `removed_count`, reasons. The UI later shows "312 of 438 fetched, 126 removed".
+- Relevant count used by `route_enough` = postings after dedupe and pre-filter.
+
+## broaden_search (deterministic ladder, max 2 retries; LLM may only suggest synonyms)
+- Retry 1: add title synonyms/related titles (max 3 new), double `max_days_old` (30 -> 60 -> 90 cap).
+- Retry 2: widen location one level (city -> metro/region -> country), drop any strict filters.
+- Each retry increments `retry_count`, appends to `broaden_log` an entry like
+  `{attempt, reason, added_titles, widened_location, new_max_days_old}` and emits a `broadening`
+  event: "The first pass found only 41 postings, too few for stable salary figures. Widening to nearby areas
+  and related titles." with chips like "+ Bengaluru metro", "+ Backend Developer".
+- Never re-fetch identical queries; new results merge into `raw_postings` and are deduped again.
+- Widening location must not cross country borders unless the user is told (record as assumption).
+
+## Edge cases to handle and test
+- 0 results; 3 results; exactly at the threshold; far above target (stop paging at the cap).
+- A page 3 that times out after pages 1-2 succeeded (keep pages 1-2).
+- Rate limit hit mid-run (backoff, then partial).
+- The model calls the tool with an unsupported country or page 0 (tool returns an error text; model corrects or fallback kicks in).
+- Duplicate-heavy data (>40% duplicates) still reaches the threshold logic correctly.
+- Postings from outside the requested area (provider returns neighbours) are kept but counted.
+- Role synonyms returning unrelated roles; pre-filter must not delete legit variants.
+
+## Tests
+Graph-level tests with fixtures + FakeLLM: reaches analyse directly with 300 postings; broadens once
+(41 -> 118); broadens twice then proceeds with notes (niche role); zero postings -> insufficient_data;
+all calls fail -> failed with friendly message; `retry_count` never exceeds 2.
+
+## Definition of done
+`python -m app.cli "Backend Engineer, Bangalore"` (fixtures) prints fetched/removed counts and any broadening;
+a niche-role fixture demonstrates two retries then continuing; unit tests for routing functions exist.
+
+## Do not
+Put the retry decision inside a node body. Let the LLM decide the retry count. Fetch without bounds.
+~~~
+
+---

@@ -205,17 +205,21 @@ class AdzunaClient:
     def __init__(
         self,
         settings: Settings,
-        client: httpx.AsyncClient,
+        client: httpx.AsyncClient | None,
         *,
         live: bool = False,
         max_attempts: int = 4,
         fixture_dir: Path = FIXTURES,
+        market_fixtures: bool = False,
     ) -> None:
         self.settings = settings
         self.client = client
         self.live = live and not settings.use_fixtures
         self.max_attempts = min(4, max(1, max_attempts))
+        if self.live and client is None:
+            raise ValueError("Live Adzuna requires an HTTP client.")
         self.fixture_dir = fixture_dir
+        self.market_fixtures = market_fixtures
         self.limiter = TokenBucket()
         self.retry_not_before = 0.0
         self.cache: dict[tuple, tuple[float, ProviderPage]] = {}
@@ -227,6 +231,9 @@ class AdzunaClient:
             raise UnsupportedLocation(
                 user_message=f"Choose a supported Adzuna country code: {', '.join(CURRENCIES)}."
             )
+        if self.market_fixtures and not self.live:
+            # The fixture graph can run on separate event loops for separate threads.
+            return self._page(self._fixture(query), country, query)
         key = (
             country,
             query.what.strip(),
@@ -252,7 +259,7 @@ class AdzunaClient:
 
     def _fixture(self, query: SearchQuery) -> dict:
         label = query.what.strip().casefold()
-        if label == "synthetic large":
+        if label == "synthetic large" or self.market_fixtures:
             source = self.fixture_dir / "large.json"
         elif label in {"empty", "missing salaries", "predicted salaries", "weird fields"}:
             source = self.fixture_dir / (label.replace(" ", "_") + ".json")
@@ -260,6 +267,22 @@ class AdzunaClient:
             source = self.fixture_dir / "normal.json"
         try:
             data = json.loads(source.read_text(encoding="utf-8"))
+            if self.market_fixtures:
+                count = 3 if label == "quantum compiler engineer" else 600
+                data = {
+                    "count": count,
+                    "results": [
+                        {
+                            **row,
+                            "title": query.what,
+                            "location": {"display_name": query.where, "area": [query.where]}
+                            if query.where
+                            else {},
+                            "description": "Synthetic job listing for offline search.",
+                        }
+                        for row in data["results"][:count]
+                    ],
+                }
             start = (query.page - 1) * query.results_per_page
             return {**data, "results": data["results"][start : start + query.results_per_page]}
         except (OSError, ValueError, TypeError, KeyError):
@@ -302,6 +325,7 @@ class AdzunaClient:
         raise RuntimeError("Adzuna retry loop exited without a result.")
 
     async def _fetch(self, query: SearchQuery, country: str, app_id: str, app_key: str) -> object:
+        assert self.client is not None
         try:
             response = await self.client.get(
                 f"{BASE_URL}/{country}/search/{query.page}",

@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from app.agent.prompts.clarification import QuestionSet
 from app.agent.routing import AMBIGUOUS_PLACES, find_location
-from app.models.domain import ParsedRequest
+from app.models.domain import ParsedRequest, SearchPlan, SearchQuery
 
 
 def fixture_response(messages: list[BaseMessage], schema: type[BaseModel]) -> BaseModel:
@@ -17,6 +17,20 @@ def fixture_response(messages: list[BaseMessage], schema: type[BaseModel]) -> Ba
             text.split("<request_data>\n")[1].split("\n</request_data>")[0]
         )
         return QuestionSet(questions=default_questions(parsed))
+    if schema is SearchPlan:
+        parsed = ParsedRequest.model_validate_json(messages[1].text)
+        role = parsed.role or ""
+        location = parsed.city or parsed.region or parsed.location_text or ""
+        country = parsed.country_code or "IN"
+        return SearchPlan(
+            title_variants=[role],
+            location=location,
+            country_code=country,
+            max_days_old=30,
+            target_postings=300,
+            queries=[SearchQuery(what=role, where=location, country=country.lower())],
+            rationale="Search the requested title in the selected market.",
+        )
     if schema is not ParsedRequest:
         raise ValueError("Provide a canned response for this schema in FakeLLM.")
     message = messages[1].text

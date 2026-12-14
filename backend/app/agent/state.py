@@ -9,6 +9,7 @@ from app.models.domain import (
     ParsedRequest,
     PostingFeatures,
     SearchPlan,
+    SearchQuery,
 )
 from app.models.events import RunStatus
 
@@ -34,7 +35,7 @@ class ScoutState(TypedDict):
     assumptions: list[str]
     # Answer merging records each question and its answer. The brief reads them.
     qa_log: list[QAEntry]
-    # A later planning node writes the plan. Fetching reads it.
+    # Planning and broadening write the search plan. Fetching reads it.
     plan: SearchPlan | None
     # Parallel fetch nodes append postings. Deduplication reads them.
     raw_postings: Annotated[list[JobPosting], operator.add]
@@ -45,7 +46,7 @@ class ScoutState(TypedDict):
     fetch_errors: Annotated[list[str], operator.add]
     # Broadening writes these fields. Fetch routing and the brief read them.
     retry_count: int
-    broaden_log: list[str]
+    broaden_log: list[dict]
     # Parallel analysis nodes append features. Statistics reads them.
     batch_features: Annotated[list[PostingFeatures], operator.add]
     # Statistics writes stats. The brief node reads stats and writes brief for callers.
@@ -59,5 +60,20 @@ class ScoutState(TypedDict):
     llm_calls: int
     # Intake writes a friendly failure message for the caller.
     error_message: str | None
-    # The Part 3 stub writes a marker for integration checks.
+    # Planning marks the intake handoff for integration checks.
     reached_plan: bool
+    # Fetch nodes update the executed query ledger and count distinct successful pages.
+    fetched_queries: list[SearchQuery]
+    successful_pages: int
+    # Fetch tracks query provenance for each source and posting ID, including duplicate sightings.
+    posting_scopes: dict[str, list[int]]
+    # Dedupe reports counts and separates neighboring postings from the requested market.
+    fetched_count: int
+    removed_count: int
+    relevant_count: int
+    outside_market: list[JobPosting]
+    # Terminal gather nodes record suggestions and whether analysis is ready.
+    suggestions: list[str]
+    reached_analysis: bool
+    failure_code: str | None
+    recoverable: bool

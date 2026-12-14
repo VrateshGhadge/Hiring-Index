@@ -6,7 +6,8 @@ from typing import Literal, TypeVar
 
 import httpx
 from langchain_core.exceptions import OutputParserException
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 from langsmith import tracing_context
 from openai import (
@@ -99,8 +100,14 @@ def get_llm(
 class FakeLLM:
     """Inject canned Pydantic results or exceptions without a provider client."""
 
-    def __init__(self, responses: Sequence[BaseModel | Exception] = ()) -> None:
+    def __init__(
+        self,
+        responses: Sequence[BaseModel | Exception] = (),
+        *,
+        tool_responses: Sequence[AIMessage] = (),
+    ) -> None:
         self.responses = iter(responses)
+        self.tool_responses = iter(tool_responses)
         self.calls: list[tuple[ModelKind, type[BaseModel], list[BaseMessage]]] = []
 
     def invoke(self, kind: ModelKind, messages: list[BaseMessage], schema: type[Schema]) -> Schema:
@@ -146,6 +153,37 @@ class LLMService:
             return model.with_structured_output(
                 schema, method="function_calling", tool_choice="auto"
             ).invoke(messages)
+
+    def choose_search_tools(
+        self,
+        messages: list[BaseMessage],
+        search_tool: BaseTool,
+        budget: CallBudget,
+        *,
+        run_id: str,
+    ) -> AIMessage:
+        budget.take(fallback=False)
+        if self.fake is not None:
+            return next(self.fake.tool_responses, AIMessage(content=""))
+        model = self.models.get("main")
+        if model is None:
+            model = self.models["main"] = self.factory("main")
+        try:
+            with tracing_context(enabled=False):
+                return model.bind_tools([search_tool], tool_choice="auto").invoke(messages)
+        except APIStatusError as exc:
+            details = provider_diagnostics(exc, self.settings)
+            logger.warning(
+                "OpenRouter HTTP error",
+                extra={
+                    "run_id": run_id,
+                    "node": "fetch_postings",
+                    "provider_error": details,
+                },
+            )
+            raise TERMINAL_ERRORS.get(exc.status_code, LLMOutputError)(details=details) from None
+        except APIConnectionError:
+            raise LLMOutputError() from None
 
     def structured_call(
         self,

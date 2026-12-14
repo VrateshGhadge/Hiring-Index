@@ -44,7 +44,7 @@ class SearchJobsInput(SearchQuery):
     )
 
 
-def make_search_jobs(router: ProviderRouter) -> BaseTool:
+def make_search_jobs(router: ProviderRouter, *, raise_provider_errors: bool = False) -> BaseTool:
     @tool(args_schema=SearchJobsInput, response_format="content_and_artifact")
     async def search_jobs(
         what: str,
@@ -72,6 +72,8 @@ def make_search_jobs(router: ProviderRouter) -> BaseTool:
         try:
             result = await router.search(query)
         except ScoutError as error:
+            if raise_provider_errors:
+                raise
             return error.user_message, []
 
         content = {
