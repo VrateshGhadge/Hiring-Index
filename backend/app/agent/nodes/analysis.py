@@ -29,9 +29,7 @@ from app.services.statistics import compute_statistics
 
 logger = logging.getLogger(__name__)
 # Leave headroom within the shared input cap and the existing 1,800-token output cap.
-MAX_BATCH_BYTES = 10_800
-MAX_BATCH_ROWS = 16
-MAX_ANALYSIS_ATTEMPTS = 72
+ESTIMATED_OUTPUT_TOKENS_PER_ROW = 145
 POSTINGS_JSON = TypeAdapter(list[JobPosting])
 SENIORITY = {
     "lead": r"\b(?:lead|staff|principal|director|head of)\b",
@@ -54,11 +52,12 @@ def chunk_rows(
     scope: ParsedRequest,
     rows: list[PostingInput],
     max_rows: int,
+    max_bytes: int,
 ) -> Iterator[list[PostingInput]]:
     batch: list[PostingInput] = []
     for row in rows:
         candidate = [*batch, row]
-        if batch and (len(candidate) > max_rows or input_size(scope, candidate) > MAX_BATCH_BYTES):
+        if batch and (len(candidate) > max_rows or input_size(scope, candidate) > max_bytes):
             yield batch
             batch = []
         batch.append(row)
@@ -84,8 +83,13 @@ def split_batches(state: ScoutState, settings: Settings) -> dict:
     inputs = [
         posting_input(row, min(800, settings.posting_description_max_chars)) for row in postings
     ]
-    batches = list(chunk_rows(scope, inputs, min(settings.batch_size, MAX_BATCH_ROWS)))
-    quotient, extra = divmod(MAX_ANALYSIS_ATTEMPTS, max(len(batches), 1))
+    output_capacity = max(
+        1, (settings.analysis_output_tokens - 50) // ESTIMATED_OUTPUT_TOKENS_PER_ROW
+    )
+    batch_size = min(settings.batch_size, output_capacity)
+    batches = list(chunk_rows(scope, inputs, batch_size, settings.analysis_input_bytes))
+    available = max(0, settings.llm_request_budget - state.get("llm_calls", 0) - 2)
+    quotient, extra = divmod(available, max(len(batches), 1))
     jobs: list[AnalysisBatch] = [
         {
             "run_id": state["run_id"],
@@ -223,7 +227,7 @@ def analyse_batch(batch: AnalysisBatch, llm: LLMService, limiter: BoundedSemapho
     missing_ids = []
     indexed = {}
     with limiter:
-        if not quota or input_size(scope, rows) > MAX_BATCH_BYTES:
+        if not quota or input_size(scope, rows) > llm.settings.analysis_input_bytes:
             fallback = "model budget exhausted" if not quota else "posting exceeds context budget"
         else:
             try:
@@ -261,14 +265,7 @@ def analyse_batch(batch: AnalysisBatch, llm: LLMService, limiter: BoundedSemapho
                 for row in missing:
                     if row.id not in indexed:
                         missing_ids.append(row.id)
-                        indexed[row.id] = PostingFeatures(
-                            posting_id=row.id,
-                            is_relevant=True,
-                            seniority="any",
-                            work_mode="any",
-                            skills=[],
-                            relevance_reason="Uncertain: model returned no result.",
-                        )
+                        indexed[row.id] = fallback_feature(row, scope)
         if not indexed and fallback:
             indexed = {row.id: fallback_feature(row, scope) for row in rows}
 

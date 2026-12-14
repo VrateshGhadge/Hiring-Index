@@ -20,7 +20,10 @@ def fixture_response(messages: list[BaseMessage], schema: type[BaseModel]) -> Ba
         from app.services.skills import known_skills
 
         body = messages[1].text.split("<postings>\n", 1)[1].split("\n</postings>", 1)[0]
-        rows = [PostingInput.model_validate(item) for item in json.loads(body)]
+        rows = [
+            PostingInput.model_validate(dict(zip(PostingInput.model_fields, item, strict=True)))
+            for item in json.loads(body)
+        ]
         return BatchExtraction(
             features=[
                 PostingFeatures(
@@ -59,28 +62,66 @@ def fixture_response(messages: list[BaseMessage], schema: type[BaseModel]) -> Ba
     if schema is not ParsedRequest:
         raise ValueError("Provide a canned response for this schema in FakeLLM.")
     message = messages[1].text
+    return parse_fixture_request(message)
+
+
+SENIORITY_HINTS = {
+    "junior": "entry",
+    "entry": "entry",
+    "entry-level": "entry",
+    "mid": "mid",
+    "mid-level": "mid",
+    "senior": "senior",
+    "lead": "lead",
+}
+CURRENCY_PATTERN = "USD|INR|EUR|GBP|CAD|AUD|CHF|PLN|SGD|NZD|BRL|MXN|ZAR"
+
+
+def parse_fixture_request(message: str) -> ParsedRequest:
     text = message.split("<user_data>\n", 1)[-1].rsplit("\n</user_data>", 1)[0].strip()
+    text = " ".join(text.split())
+    text = re.sub(r"\bbanglore\b", "Bangalore", text, flags=re.IGNORECASE)
     partial = message.startswith("Clarification answer only")
-    parts = re.split(r",\s*|\s+in\s+", text)
+    text = re.sub(
+        r"^(?:(?:i|we)\s+(?:want|need)\s+(?:to\s+)+hire|(?:please\s+)?hire)\s+(?:(?:a|an)\s+)?",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    parts = re.split(r",\s*|\s+in\s+", text, flags=re.IGNORECASE)
     title = parts[0].strip()
-    if title.casefold() in {"asdf", "qwerty"} or (partial and find_location(title)):
-        title = ""
-    alternates = re.split(r"\s+or\s+", title, flags=re.IGNORECASE)
-    fields = {
-        "role": ("Backend Engineer" if title.casefold() == "backend" else alternates[0]) or None,
-        "title_variants": alternates if len(alternates) > 1 else [],
-    }
     location = find_location(text)
+    if (
+        title.casefold() in {"asdf", "qwerty"}
+        or not any(c.isalpha() for c in title)
+        or (location and title.casefold() == location)
+    ):
+        title = ""
+    hint = "|".join(sorted(SENIORITY_HINTS, key=len, reverse=True))
+    level = re.search(rf"\b({hint})\b", text, re.IGNORECASE)
+    if partial and re.fullmatch(
+        rf"(?:{hint})(?: role)?|remote|hybrid|onsite|{CURRENCY_PATTERN}", title, re.IGNORECASE
+    ):
+        title = ""
+    title = re.sub(rf"^(?:{hint})\s+", "", title, flags=re.IGNORECASE)
+    alternates = re.split(r"\s+or\s+", title, flags=re.IGNORECASE)
+    role = alternates[0]
+    if role.casefold() == "backend":
+        role = "Backend Engineer"
+    elif role.islower() or role.isupper():
+        role = role.title()
+    fields = {"role": role or None, "title_variants": alternates if len(alternates) > 1 else []}
     if location or len(parts) > 1 and parts[1].casefold() in AMBIGUOUS_PLACES:
         fields["location_text"] = (location or parts[1]).title()
     elif len(parts) > 1 and not partial:
         fields["location_text"] = parts[1]
-    for seniority in ("entry", "mid", "senior", "lead"):
-        if re.search(rf"\b{seniority}\b", text, re.IGNORECASE):
-            fields["seniority"] = seniority
-            break
+    if level:
+        fields["seniority"] = SENIORITY_HINTS[level[1].casefold()]
     for work_mode in ("remote", "hybrid", "onsite"):
         if re.search(rf"\b{work_mode}\b", text, re.IGNORECASE):
             fields["work_mode"] = work_mode
             break
+    currency = re.search(rf"\b(?:{CURRENCY_PATTERN})\b", text, re.IGNORECASE)
+    if currency:
+        fields["currency"] = currency[0].upper()
     return ParsedRequest.model_validate(fields)

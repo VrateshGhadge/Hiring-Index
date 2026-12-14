@@ -80,3 +80,16 @@ npm run typecheck
 npm run lint
 npm run build
 ```
+
+## Part 9 offline verification
+
+From the repository root, run the seeded fault scenarios and inspect the sample tool's options:
+
+```sh
+USE_FIXTURES=1 USE_FAKE_LLM=1 FALLBACK_PROVIDER=none LANGSMITH_TRACING=false PYTHONPATH=backend uv run --locked python scripts/chaos_run.py
+PYTHONPATH=backend uv run --locked python scripts/run_sample.py --help
+uv run --locked ruff check backend scripts
+uv run --locked ruff format --check backend scripts
+```
+
+Run a single fault scenario with `--seed <number>`. API runs write private request, batch and timing metrics to `DATA_DIR/runs/<run_id>/metrics.json`. The sample script requires explicit live mode and an approved Adzuna allowance. Keep source audits local and review the provider's data-retention and redistribution terms before publishing any posting data. See the [edge-case matrix](docs/EDGE_CASES.md) and [design notes](docs/DESIGN_NOTES.md).

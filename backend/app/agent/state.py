@@ -88,6 +88,7 @@ class ScoutState(TypedDict):
     # Fetch nodes update the executed query ledger and count distinct successful pages.
     fetched_queries: list[SearchQuery]
     successful_pages: int
+    provider_budget_exhausted: bool
     # Fetch tracks query provenance for each source and posting ID, including duplicate sightings.
     posting_scopes: dict[str, list[int]]
     # Dedupe reports counts and separates neighboring postings from the requested market.

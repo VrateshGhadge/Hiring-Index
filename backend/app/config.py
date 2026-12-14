@@ -33,6 +33,17 @@ class Settings(BaseSettings):
     max_broaden_retries: int = Field(default=2, ge=0, le=2, description="Extra broadened searches.")
     target_postings: int = Field(default=300, ge=1, description="Desired number of postings.")
     max_postings_fetch: int = Field(default=500, ge=1, description="Maximum postings to fetch.")
+    llm_request_budget: int = Field(default=12, ge=7, description="Hard model attempts per run.")
+    llm_provider_concurrency: int = Field(default=2, ge=1, description="Concurrent model requests.")
+    analysis_input_bytes: int = Field(
+        default=28_000, ge=1000, description="Analysis prompt byte cap."
+    )
+    analysis_output_tokens: int = Field(
+        default=7500, ge=150, description="Analysis response token cap."
+    )
+    adzuna_http_budget: int = Field(
+        default=0, ge=0, description="Approved requests per live provider instance."
+    )
     batch_size: int = Field(default=50, ge=1, description="Maximum postings per analysis batch.")
     batch_concurrency: int = Field(default=4, ge=1, description="Concurrent analysis batches.")
     max_clarify_questions: int = Field(default=3, ge=1, le=3, description="Questions per pause.")

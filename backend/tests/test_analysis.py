@@ -7,8 +7,6 @@ from langchain_core.exceptions import OutputParserException
 
 from app.agent.graph import analyse_postings
 from app.agent.nodes.analysis import (
-    MAX_ANALYSIS_ATTEMPTS,
-    MAX_BATCH_BYTES,
     input_size,
     split_batches,
 )
@@ -85,13 +83,13 @@ class ConcurrentFake(FakeLLM):
 
 @pytest.mark.asyncio
 async def test_600_fixture_fans_out_and_matches_manual_counts(tmp_path):
-    config = settings(tmp_path, batch_concurrency=3)
+    config = settings(tmp_path, batch_concurrency=3, llm_provider_concurrency=3)
     dataset = await analysis_fixture(config)
     fake = ConcurrentFake()
     result = analyse_postings(config, LLMService(config, fake=fake), "full-600", SCOPE, dataset)
     assert config.max_postings_fetch == 500
     assert fake.peak == 3
-    assert 1 < len(result["batch_notes"]) == len(fake.calls) <= MAX_ANALYSIS_ATTEMPTS
+    assert 1 < len(fake.calls) <= config.llm_request_budget - 2 < len(result["batch_notes"])
     assert {kind for kind, _, _ in fake.calls} == {"fast"}
     assert len(result["features_by_id"]) == len(result["batch_features"]) == 600
     assert len(dataset) == result["stats"].demand.postings_n == 600
@@ -194,15 +192,16 @@ def test_context_and_count_limits_and_partitioned_run_budget(tmp_path):
     )
     assert sum(len(batch["rows"]) for batch in split["analysis_batches"]) == 17
     assert all(
-        len(batch["rows"]) <= 3 and input_size(batch["scope"], batch["rows"]) <= MAX_BATCH_BYTES
+        len(batch["rows"]) <= 3
+        and input_size(batch["scope"], batch["rows"]) <= config.analysis_input_bytes
         for batch in split["analysis_batches"]
     )
 
     config = settings(tmp_path, batch_size=1)
     fake = FakeLLM()
-    rows = [row(i) for i in range(MAX_ANALYSIS_ATTEMPTS + 5)]
+    rows = [row(i) for i in range(config.llm_request_budget - 2 + 5)]
     result = analyse_postings(config, LLMService(config, fake=fake), "budget", SCOPE, rows)
-    assert result["llm_calls"] == len(fake.calls) == MAX_ANALYSIS_ATTEMPTS
+    assert result["llm_calls"] == len(fake.calls) == config.llm_request_budget - 2
     assert sum(note["fallback"] == "model budget exhausted" for note in result["batch_notes"]) == 5
     assert len(result["features_by_id"]) == len(rows)
 

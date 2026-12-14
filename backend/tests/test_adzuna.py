@@ -29,6 +29,7 @@ def config() -> Settings:
     return Settings(
         _env_file=None,
         use_fixtures=False,
+        adzuna_http_budget=8,
         fallback_provider="none",
         adzuna_app_id=SecretStr("mock-app-id"),
         adzuna_app_key=SecretStr("mock-secret-key"),
@@ -200,3 +201,64 @@ async def test_tool_returns_compact_content_artifact_and_validation_errors():
     assert "description" not in summary
     assert "Invalid search arguments" in errors
     assert json.loads(predicted)["disclosed_salary_count"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, body", [(429, ""), (401, ""), (200, ""), (200, "bad json")])
+async def test_http_cap_counts_failures_and_prevents_retry_or_pagination(status, body, monkeypatch):
+    from app.errors import ProviderBudgetExhausted
+
+    async def no_delay(_):
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", no_delay)
+    with respx.mock(assert_all_called=False) as mock:
+        first = mock.get(URL).respond(status, text=body)
+        next_page = mock.get(f"{BASE_URL}/in/search/2").respond(200, json=payload())
+        async with httpx.AsyncClient() as client:
+            provider = AdzunaClient(
+                config().model_copy(update={"adzuna_http_budget": 1}),
+                client,
+                live=True,
+            )
+            with pytest.raises(ProviderError if status != 429 else ProviderBudgetExhausted):
+                await provider.search(QUERY)
+            with pytest.raises(ProviderBudgetExhausted):
+                await provider.search(QUERY.model_copy(update={"page": 2}))
+            assert first.call_count == provider.http_attempts["standalone"] == 1
+            assert next_page.call_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "country, currency, ceiling",
+    [
+        ("in", "INR", 2_000_000),
+        ("us", "USD", 200_000),
+        ("de", "EUR", 180_000),
+    ],
+)
+async def test_market_fixture_salary_values_match_currency_scale(country, currency, ceiling):
+    provider = AdzunaClient(config(), None, market_fixtures=True)
+    page = await provider.search(QUERY.model_copy(update={"country": country}))
+    priced = [posting for posting in page.postings if posting.salary_max is not None]
+    assert priced and all(
+        row.salary_currency == currency
+        and row.salary_max < ceiling
+        and row.source == "adzuna:fixture"
+        for row in priced
+    )
+
+
+@pytest.mark.asyncio
+async def test_search_terms_cannot_change_provider_destination():
+    term = "https://example.invalid/?target=other"
+
+    def respond(request):
+        assert request.url.host == "api.adzuna.com"
+        assert request.url.params["what"] == term
+        return httpx.Response(200, json=payload())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = AdzunaClient(config(), client, live=True)
+        assert (await provider.search(QUERY.model_copy(update={"what": term}))).postings

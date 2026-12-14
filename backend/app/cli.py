@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import json
 import sys
+from time import monotonic
 from uuid import uuid4
 
 from app.agent.graph import IntakeRunner, analyse_postings
@@ -11,7 +12,9 @@ from app.logging import SecretRedactionFilter, configure_logging
 from app.models.domain import ClarifyAnswers, JobPosting, ParsedRequest, SearchQuery
 from app.services.llm import LLMService
 from app.services.run_files import run_directory
+from app.services.run_metrics import save_run_metrics
 from app.tools.adzuna import AdzunaClient
+from app.tools.providers import ProviderRouter
 
 try:
     import termios
@@ -100,10 +103,12 @@ def main() -> None:
     )
     if args.fake_llm or args.analysis_fixture:
         settings = settings.model_copy(update={"use_fake_llm": True})
-    configure_logging(SecretRedactionFilter(settings.api_secrets()))
+    redaction = SecretRedactionFilter(settings.api_secrets())
+    configure_logging(redaction)
     try:
         llm = LLMService(settings)
         run_id = str(uuid4())
+        started = monotonic()
         if args.analysis_fixture:
             postings = asyncio.run(analysis_fixture(settings))
             parsed = ParsedRequest(
@@ -113,12 +118,46 @@ def main() -> None:
                 currency="INR",
             )
             state = analyse_postings(settings, llm, run_id, parsed, postings)
+            save_run_metrics(
+                settings.data_dir,
+                run_id,
+                llm,
+                None,
+                state,
+                monotonic() - started,
+                0,
+                state["status"],
+            )
             print(json.dumps(stats_summary(state), indent=2, ensure_ascii=False))
             return
-        runner = IntakeRunner(settings, llm)
-        state = runner.start(run_id, args.request)
+        provider = AdzunaClient(settings, None, market_fixtures=True)
+        runner = IntakeRunner(settings, llm, router=ProviderRouter(provider))
+        state = runner.start(run_id, redaction.redact(args.request))
+        wait = 0.0
         if state.get("__interrupt__"):
-            state = runner.resume(run_id, prompt_answers(state["__interrupt__"][0].value))
+            paused = monotonic()
+            answers = prompt_answers(state["__interrupt__"][0].value)
+            wait = monotonic() - paused
+            answers = answers.model_copy(
+                update={
+                    "answers": {
+                        redaction.redact(key): redaction.redact(value) if value else value
+                        for key, value in answers.answers.items()
+                    },
+                    "free_text": redaction.redact(answers.free_text) if answers.free_text else None,
+                }
+            )
+            state = runner.resume(run_id, answers)
+        save_run_metrics(
+            settings.data_dir,
+            run_id,
+            llm,
+            provider,
+            state,
+            monotonic() - started,
+            wait,
+            state["status"],
+        )
         if state["status"] == "failed":
             parser.exit(1, f"{state['error_message']}\nModel calls: {state['llm_calls']}\n")
         brief_paths = None

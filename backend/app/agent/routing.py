@@ -171,6 +171,8 @@ def route_enough(
         return "failed"
     if state["relevant_count"] >= minimum:
         return "analyse"
+    if state.get("provider_budget_exhausted"):
+        return "analyse" if state["relevant_count"] else "insufficient_data"
     if state["retry_count"] < min(2, max_retries) and state["fetched_count"] < max_fetched:
         return "broaden"
     return "analyse" if state["relevant_count"] else "insufficient_data"

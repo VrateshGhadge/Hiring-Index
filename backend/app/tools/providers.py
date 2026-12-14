@@ -1,7 +1,10 @@
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol
 
 from app.models.domain import JobPosting, SearchQuery
+
+provider_run_id: ContextVar[str] = ContextVar("provider_run_id", default="standalone")
 
 
 @dataclass(frozen=True)

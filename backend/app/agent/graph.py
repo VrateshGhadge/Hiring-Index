@@ -231,6 +231,7 @@ def initial_state(run_id: str, text: str) -> ScoutState:
         "reached_plan": False,
         "fetched_queries": [],
         "successful_pages": 0,
+        "provider_budget_exhausted": False,
         "posting_scopes": {},
         "fetched_count": 0,
         "removed_count": 0,

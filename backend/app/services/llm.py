@@ -1,8 +1,13 @@
 import logging
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from threading import Lock
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from random import uniform
+from threading import BoundedSemaphore, Lock
+from time import monotonic
 from typing import Literal, TypeVar
 
 import httpx
@@ -97,7 +102,7 @@ def get_llm(
         timeout=settings.http_timeout_s,
         max_retries=0,
         max_tokens=1800,
-        http_client=http_client,
+        http_client=http_client or httpx.Client(follow_redirects=False),
         disabled_params={"parallel_tool_calls": None},
         extra_body={"provider": {"require_parameters": True, "allow_fallbacks": False}},
     )
@@ -132,6 +137,33 @@ class FakeLLM:
         return schema.model_validate(data)
 
 
+@dataclass
+class ModelAttempt:
+    model: str
+    node: str
+    retry: bool
+    fallback: bool
+    simulated: bool
+    input_tokens_estimate: int
+    output_tokens_estimate: int = 0
+    status: str = "in_flight"
+
+
+def retry_after_seconds(value: str | None) -> float:
+    if not value:
+        return 0
+    try:
+        return max(0, int(value))
+    except ValueError:
+        try:
+            return max(
+                0,
+                (parsedate_to_datetime(value).astimezone(UTC) - datetime.now(UTC)).total_seconds(),
+            )
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+
 class LLMService:
     def __init__(
         self,
@@ -145,6 +177,82 @@ class LLMService:
         self.factory = factory or (lambda kind: get_llm(kind, settings))
         self.models: dict[ModelKind, ChatOpenAI] = {}
         self.model_lock = Lock()
+        self.attempt_lock = Lock()
+        self.attempts: dict[str, list[ModelAttempt]] = {}
+        self.provider_slots = BoundedSemaphore(settings.llm_provider_concurrency)
+        self.closed_runs: set[str] = set()
+        self.cooldown_until = 0.0
+        self.rate_limit_streak = 0
+
+    @contextmanager
+    def attempt(self, kind, messages, budget, run_id, node, retry=False):
+        # All graphs on this service share provider concurrency and a cooldown after 429.
+        with self.provider_slots:
+            with self.attempt_lock:
+                if run_id in self.closed_runs:
+                    raise LLMOutputError(code="run_cancelled")
+                records = self.attempts.setdefault(run_id, []) if run_id else []
+                total_limit = self.settings.llm_request_budget
+                if node != "write_brief":
+                    # Keep two requests for a narrative and recovery.
+                    total_limit -= 2
+                if node not in {"write_brief", "analyse_batch"}:
+                    # Leave analysis headroom even when planning/search had retries.
+                    total_limit -= 3
+                if run_id and len(records) >= total_limit:
+                    raise LLMOutputError(
+                        code="llm_budget_exhausted",
+                        user_message="The model call budget for this stage was reached.",
+                    )
+                if monotonic() < self.cooldown_until:
+                    raise LLMRateLimited()
+                budget.take(fallback=kind == "fallback")
+                entry = ModelAttempt(
+                    "FakeLLM"
+                    if self.fake is not None
+                    else getattr(
+                        self.settings,
+                        {
+                            "main": "openrouter_model",
+                            "fast": "openrouter_fast_model",
+                            "fallback": "openrouter_fallback_model",
+                        }[kind],
+                    ),
+                    node,
+                    retry,
+                    kind == "fallback",
+                    self.fake is not None,
+                    (sum(len(message.text.encode()) for message in messages) + 3) // 4,
+                )
+                records.append(entry)
+            try:
+                yield entry
+            except BaseException as error:
+                with self.attempt_lock:
+                    entry.status = "failed"
+                    if isinstance(error, APIStatusError) and error.status_code == 429:
+                        now = monotonic()
+                        if now >= self.cooldown_until:
+                            self.rate_limit_streak += 1
+                        penalty = min(30, 2 ** min(self.rate_limit_streak, 5)) + uniform(0, 0.5)
+                        wait = max(
+                            retry_after_seconds(error.response.headers.get("Retry-After")), penalty
+                        )
+                        self.cooldown_until = max(self.cooldown_until, now + wait)
+                raise
+            else:
+                with self.attempt_lock:
+                    entry.status = "succeeded"
+                    if monotonic() >= self.cooldown_until:
+                        self.rate_limit_streak = 0
+
+    def stop_run(self, run_id: str) -> None:
+        with self.attempt_lock:
+            self.closed_runs.add(run_id)
+
+    def metrics(self, run_id: str) -> list[dict]:
+        with self.attempt_lock:
+            return [asdict(entry) for entry in self.attempts.get(run_id, [])]
 
     def _model(self, kind: ModelKind) -> ChatOpenAI:
         with self.model_lock:
@@ -152,10 +260,19 @@ class LLMService:
                 self.models[kind] = self.factory(kind)
             return self.models[kind]
 
-    def _invoke(self, kind: ModelKind, messages: list[BaseMessage], schema: type[Schema]) -> Schema:
+    def _invoke(
+        self,
+        kind: ModelKind,
+        messages: list[BaseMessage],
+        schema: type[Schema],
+        *,
+        output_tokens: int | None = None,
+    ) -> Schema:
         if self.fake is not None:
             return self.fake.invoke(kind, messages, schema)
         model = self._model(kind)
+        if output_tokens is not None:
+            model = model.model_copy(update={"max_tokens": output_tokens})
         with tracing_context(enabled=False):
             if model.model_name.partition(":")[0] == "meta/muse-ember-1.1":
                 return model.with_structured_output(
@@ -173,13 +290,19 @@ class LLMService:
         *,
         run_id: str,
     ) -> AIMessage:
-        budget.take(fallback=False)
-        if self.fake is not None:
-            return next(self.fake.tool_responses, AIMessage(content=""))
-        model = self._model("main")
         try:
-            with tracing_context(enabled=False):
-                return model.bind_tools([search_tool], tool_choice="auto").invoke(messages)
+            with self.attempt("main", messages, budget, run_id, "fetch_postings") as entry:
+                if self.fake is not None:
+                    reply = next(self.fake.tool_responses, AIMessage(content=""))
+                else:
+                    with tracing_context(enabled=False):
+                        reply = (
+                            self._model("main")
+                            .bind_tools([search_tool], tool_choice="auto")
+                            .invoke(messages)
+                        )
+                entry.output_tokens_estimate = (len(reply.model_dump_json().encode()) + 3) // 4
+                return reply
         except APIStatusError as exc:
             details = provider_diagnostics(exc, self.settings)
             logger.warning(
@@ -208,7 +331,8 @@ class LLMService:
         validate_output: Callable[[Schema], None] | None = None,
     ) -> Schema:
         budget = budget or CallBudget()
-        remaining = MAX_INPUT_CHARS
+        analysis = node == "analyse_batch"
+        remaining = self.settings.analysis_input_bytes if analysis else MAX_INPUT_CHARS
         base = []
         for message in prompt_messages:
             text = message.content if isinstance(message.content, str) else message.text
@@ -223,15 +347,23 @@ class LLMService:
         for selected in kinds:
             if selected in rejected or selected != "fallback" and budget.calls >= budget.soft_limit:
                 continue
-            budget.take(fallback=selected == "fallback")
-            attempt += 1
             messages = base + ([HumanMessage(feedback)] if feedback else [])
             try:
-                output = self._invoke(selected, messages, schema)
-                if not isinstance(output, schema):
-                    raise OutputParserException("No object matching the response schema.")
-                if validate_output is not None:
-                    validate_output(output)
+                with self.attempt(
+                    selected, messages, budget, run_id, node or "structured", attempt > 0
+                ) as entry:
+                    attempt += 1
+                    output = self._invoke(
+                        selected,
+                        messages,
+                        schema,
+                        output_tokens=self.settings.analysis_output_tokens if analysis else None,
+                    )
+                    if not isinstance(output, schema):
+                        raise OutputParserException("No object matching the response schema.")
+                    entry.output_tokens_estimate = (len(output.model_dump_json().encode()) + 3) // 4
+                    if validate_output is not None:
+                        validate_output(output)
             except StructuredOutputRejected as exc:
                 feedback = "Use the supplied options and correct these fields: " + str(exc)[:400]
             except ValidationError as exc:

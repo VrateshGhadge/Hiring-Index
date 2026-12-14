@@ -12,11 +12,17 @@ from app.agent.prompts.search import FETCH_V1, plan_messages
 from app.agent.routing import CURRENCIES, LOCATIONS, find_location
 from app.agent.state import ScoutState
 from app.config import Settings
-from app.errors import LLMOutputError, ProviderError, ProviderRateLimited, ScoutError
+from app.errors import (
+    LLMOutputError,
+    ProviderBudgetExhausted,
+    ProviderError,
+    ProviderRateLimited,
+    ScoutError,
+)
 from app.models.domain import JobPosting, SearchPlan, SearchQuery
 from app.services.dedupe import dedupe_postings
 from app.services.llm import CallBudget, LLMService
-from app.tools.providers import ProviderRouter
+from app.tools.providers import ProviderRouter, provider_run_id
 from app.tools.search import SearchJobsInput, make_search_jobs
 
 logger = logging.getLogger(__name__)
@@ -307,6 +313,17 @@ async def _fetch_round(
                 write({"type": "fetch.count", "postings": total})
             if not fallback:
                 messages.append(ToolMessage(content=content, tool_call_id=call_id))
+            if errors and isinstance(errors[-1], ProviderBudgetExhausted):
+                ready.clear()
+                break
+    assumptions = list(state["assumptions"])
+    quota_exhausted = any(isinstance(error, ProviderBudgetExhausted) for error in errors)
+    if quota_exhausted:
+        note = (
+            "The approved Adzuna HTTP budget was exhausted. Analysis uses the available postings."
+        )
+        if note not in assumptions:
+            assumptions.append(note)
     failure = {}
     if errors and successes == 0:
         error_type = (
@@ -319,10 +336,12 @@ async def _fetch_round(
         )
     return {
         "raw_postings": postings,
+        "assumptions": assumptions,
         "fetched_queries": ledger,
         "posting_scopes": scopes,
         "fetch_errors": [error.user_message for error in errors],
         "successful_pages": successes,
+        "provider_budget_exhausted": quota_exhausted,
         "llm_calls": budget.calls,
         **failure,
     }
@@ -340,13 +359,23 @@ def fetch_failure(error: ScoutError) -> dict:
 def fetch_postings(
     state: ScoutState, llm: LLMService, settings: Settings, router: ProviderRouter
 ) -> dict:
-    return asyncio.run(_fetch_round(state, llm, settings, router, get_stream_writer()))
+    token = provider_run_id.set(state["run_id"])
+    try:
+        return asyncio.run(_fetch_round(state, llm, settings, router, get_stream_writer()))
+    finally:
+        provider_run_id.reset(token)
 
 
 async def fetch_postings_async(
     state: ScoutState, llm: LLMService, settings: Settings, router: ProviderRouter
 ) -> dict:
-    return await _fetch_round(state, llm, settings, router, get_stream_writer(), stream_counts=True)
+    token = provider_run_id.set(state["run_id"])
+    try:
+        return await _fetch_round(
+            state, llm, settings, router, get_stream_writer(), stream_counts=True
+        )
+    finally:
+        provider_run_id.reset(token)
 
 
 def dedupe_filter(state: ScoutState) -> dict:

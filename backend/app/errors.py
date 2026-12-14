@@ -50,6 +50,13 @@ class ProviderError(ScoutError):
     status_code = HTTPStatus.BAD_GATEWAY
 
 
+class ProviderBudgetExhausted(ProviderError):
+    code = "provider_budget_exhausted"
+    user_message = "The approved Adzuna HTTP request budget is exhausted."
+    # No automatic retry can restore an authorization budget.
+    recoverable = False
+
+
 class UnsupportedLocation(ScoutError):
     code = "unsupported_location"
     user_message = "The jobs provider does not cover that location. Try another location."

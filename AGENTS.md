@@ -877,3 +877,339 @@ Change colours, fonts, layout or copy (except removing the mock labels), add UI 
 
 ---
 
+## PART 9 — Additional mandatory requirements and execution gates
+
+Parts 1–8 are complete. Preserve all existing functionality, the explicit LangGraph architecture and the frontend visual design.
+
+Part 9 is divided into 9A, 9B and 9C. Each stage requires separate approval before proceeding to the next.
+
+### PART 9A — Offline optimization, hardening and regression testing
+
+#### 1. LLM request budget optimization
+
+The current implementation has a 16-posting batch ceiling, an additional 10,800-byte prompt ceiling, and allows up to 72 model attempts for analysis alone.
+
+A previous 300-posting fixture run consumed 23 simulated model calls. This is too expensive for repeated live research using free OpenRouter models.
+
+- Inspect the entire agent and identify every model invocation, including retries, fallback calls, tool-selection calls and clarification processing.
+- Introduce a configurable, concurrency-safe, hard per-run LLM request budget.
+- Count every attempted live model request, including failed requests, retries and fallback calls.
+- Target approximately 12 or fewer total LLM requests for a normal 300-posting research run, as required by the original Part 9.
+- Reserve sufficient budget for intake, clarification, planning, model-driven tool calling and final brief generation.
+- Prevent analysis batches from exhausting the entire run budget.
+- Replace the existing 72-attempt analysis allowance with a bounded budget derived from the overall run limit.
+- If the analysis budget is exhausted, use the existing deterministic extraction fallback, preserve usable results and explicitly record the limitation.
+- If narrative generation cannot run within the remaining budget, use the existing validated deterministic brief.
+- Never silently omit postings or fabricate analysis to satisfy the budget.
+- Preserve actual model-driven tool calling as the normal execution path.
+- Do not achieve the request target merely by reducing the number of postings or disabling required LLM functionality.
+
+#### 2. Batch size, token and concurrency optimization
+
+- Investigate why the current implementation limits batches to 16 postings and 10,800 prompt bytes.
+- Evaluate batch sizes of 16, 25, 32 and 50 using offline tests first.
+- Make batch sizing configurable and sensitive to both input size and expected structured-output size.
+- Prefer approximately 50 postings per batch if reliable, but do not blindly increase the limit.
+- Reduce unnecessary prompt repetition, oversized schemas, duplicated metadata and irrelevant text.
+- Preserve posting IDs, meaningful descriptions, salary information and all fields required for extraction.
+- Validate exactly one feature result per input posting.
+- Preserve LangGraph Send fan-out/fan-in and bounded concurrency.
+- Introduce shared provider-level rate limiting across simultaneous batches and concurrent research runs where needed.
+- Ensure parallel execution cannot bypass request budgets.
+- Avoid retry storms when several batches receive HTTP 429 simultaneously.
+- Respect Retry-After and use bounded exponential backoff with jitter.
+- Preserve the verified NVIDIA function-calling path with tool_choice="auto".
+- Do not reintroduce unsupported NVIDIA parameters: strict, parallel_tool_calls or native response_format.
+- Preserve Muse Ember's model-specific structured-output implementation.
+- Do not change models without evidence that a change is necessary.
+
+#### 3. Adzuna quota protection
+
+The account originally had only 25 total test requests. Two live requests were used in Part 2, leaving an estimated 23 requests. Verify the actual balance before live execution.
+
+- Introduce or verify a hard quota guard at the actual outbound HTTP request boundary.
+- Count HTTP requests, not just logical search_jobs tool calls.
+- Include failed requests, pagination and automatic retries in the budget.
+- Preserve TTL caching and prevent identical repeated requests.
+- Ensure search broadening cannot exceed the authorized provider request budget.
+- Preserve MAX_BROADEN_RETRIES=2, MIN_RELEVANT_POSTINGS=100, TARGET_POSTINGS=300 and the production MAX_POSTINGS_FETCH=500 unless an explicitly approved configuration override is required.
+- If the provider budget is exhausted after some successful fetches, continue with available postings and clearly record the limitation.
+- If no usable postings exist, return the appropriate insufficient-data or recoverable failure state.
+- Keep FALLBACK_PROVIDER=none.
+- Make zero live Adzuna, Treg or FX calls during Part 9A.
+- Never create additional accounts or API keys to bypass provider limits.
+
+#### 4. Intake and clarification regression cases
+
+The following problems were observed during Part 8 manual verification with FakeLLM:
+
+Request: "i want to to hire a backend engineer in banglore, junior role"
+
+Observed:
+- Role incorrectly included the surrounding sentence.
+- Misspelled Bangalore was not resolved.
+- Junior seniority was not extracted.
+- An unnecessary location clarification was triggered.
+
+Request: "Junior Backend Engineer, Bangalore"
+
+Observed:
+- Bengaluru was resolved correctly.
+- Junior remained in the job title.
+- Seniority was incorrectly shown as any.
+
+Add regression cases for:
+
+- "Junior Backend Engineer, Bangalore"
+- "I want to hire a junior backend engineer in Bangalore"
+- "i want to to hire a backend engineer in banglore, junior role"
+- "Senior Data Scientist, Berlin, remote, EUR"
+- "Engineer, Texas"
+- "Data Analyst, Bangalore"
+- "Nurse"
+- Missing location, missing role, vague input, contradictory modifiers and multiple role variants.
+- Non-English requests, misspellings, unusual capitalization and extra whitespace.
+
+Expected behavior for clear junior backend engineer requests:
+- Meaningful normalized role: Backend Engineer.
+- City: Bengaluru.
+- Country: IN.
+- Seniority: entry.
+- Currency: INR.
+- Work mode: any, unless explicitly provided.
+- No unnecessary clarification pause.
+
+Improve FakeLLM's deterministic parsing for representative test inputs and document its limitations. Do not turn FakeLLM into a replacement for the real LLM.
+
+Do not assume that production intake has the same bugs. Verify the real model separately in Part 9B before making unnecessary changes to production prompts or routing.
+
+Preserve the existing ambiguity thresholds, normalized option handling, free-text precedence, same-thread resume and one-round clarification behavior.
+
+#### 5. Salary normalization and fixture quality
+
+An offline Texas report displayed an annual recommended salary of USD 800,000–825,000. This may indicate that synthetic INR-scale salary values are being reused as USD salaries.
+
+- Investigate whether the issue originates in synthetic fixtures, currency assignment, salary normalization or frontend formatting.
+- Inspect the full path from provider salary fields through NormalisedSalary, StatsBundle, Brief and frontend rendering.
+- Use currency-appropriate synthetic fixtures for India, the US and Europe.
+- Keep fixture salaries clearly labeled as synthetic; do not describe them as verified market rates.
+- Test hourly, daily, weekly, monthly and annual salary conversion.
+- Test one-sided ranges, predicted salaries, missing salaries, outliers and unknown pay periods.
+- Verify requested currency conversion using mocked or dated fixture FX rates.
+- Verify that numeric values are actually converted when the currency changes, rather than merely replacing the currency label.
+- Preserve accurate distinctions between disclosed and usable salary observations.
+- Do not exclude genuine high salaries solely because they appear unusual.
+- Never invent compensation figures or salary bands when evidence is insufficient.
+
+#### 6. Mandatory assessment edge-case matrix
+
+Explicitly cover all five edge-case categories from Step 6 of the original assessment:
+
+A. Large posting volumes:
+- 0, 3, 40, 100, 200, 250, 300, 500 and 600 postings.
+- Production fetch cap enforcement.
+- Multiple parallel analysis batches.
+- Duplicate-heavy datasets.
+- Partial batch failures.
+- Analysis request budget exhaustion.
+
+B. Niche roles and small locations:
+- Very few relevant postings.
+- Zero relevant postings.
+- Two bounded search-broadening retries.
+- Low-confidence reports from small samples.
+- Thin-evidence hiring outlook.
+- Outside-market postings excluded from requested-market statistics.
+
+C. Vague requests and vague answers:
+- Missing role or location.
+- Ambiguous locations.
+- Skipped answers, any, idk and empty responses.
+- Custom answers and conflicting free text.
+- Unsupported locations, gibberish, emojis and non-English inputs.
+- No repeated clarification loops.
+- Same-thread pause and resume.
+
+D. Missing or inconsistent salary information:
+- No disclosed salaries.
+- All salaries predicted.
+- Mixed hourly, monthly and annual compensation.
+- Missing salary-period metadata.
+- Currency conversion.
+- Invalid, extreme and one-sided values.
+- Null salary statistics and recommendations where appropriate.
+- Frontend empty states without NaN or misleading charts.
+
+E. Jobs API and LLM failures:
+- 429 with and without Retry-After.
+- Timeouts, slow responses, 500, 401 and 403.
+- Malformed JSON, empty response bodies and partial pages.
+- Unsupported countries and invalid tool arguments.
+- Malformed structured output, duplicate or missing posting IDs.
+- Both main and fallback LLM failures.
+- Prompt injection within job descriptions.
+- Unsupported model parameters.
+- Request budget exhaustion.
+- Partial results preserved after failures.
+
+Document every case in docs/EDGE_CASES.md with:
+- Case description.
+- Expected behavior.
+- Actual result.
+- Automated test name.
+- Pass/fail status.
+
+Invalid requests may be rejected before creating a run. Paused requests must enter needs_input and subsequently complete, expire or be cancelled in the corresponding lifecycle test.
+
+No unhandled exceptions, raw tracebacks, fabricated reports or undefined run states.
+
+#### 7. Failure injection and chaos testing
+
+- Implement the original Part 9 fault-injection requirements.
+- Reuse existing mocks and fixtures where possible.
+- Make fault injection test-only and disabled by default.
+- Ensure production users cannot activate fault injection through API requests.
+- Implement scripts/chaos_run.py with 20 seeded randomized scenarios for reproducibility.
+- Include provider failures, LLM failures, budget exhaustion, cancellation and clarification.
+- Assert defined lifecycle states, meaningful results or friendly errors.
+- Report failing seeds so failures can be reproduced.
+
+#### 8. API, SSE and frontend reliability
+
+- Preserve all Part 7 and Part 8 functionality.
+- Test cancellation during fetch and parallel analysis.
+- Prevent cancelled or expired runs from publishing late completed reports.
+- Verify timeout behavior separately from clarification waiting time.
+- Test duplicate resume, simultaneous runs, reload recovery, SSE reconnect and Last-Event-ID replay.
+- Verify monotonically increasing progress and exactly one terminal event per run.
+- Ensure history and exports remain available after restarting the backend.
+- Preserve single-worker Uvicorn operation.
+- Review the approximately 396 KB JSON report observed during Part 7 verification.
+- Identify unnecessary repeated evidence IDs or duplicated data, but do not remove required audit information or change API contracts unnecessarily.
+- Optimize payloads only if there is a meaningful benefit and existing frontend compatibility is preserved.
+- Preserve the completed Recommended Brief and Run Notes UI corrections.
+
+#### 9. Performance and observability
+
+Track and report per run:
+- Total LLM request attempts.
+- Requests grouped by model and graph node.
+- Successful requests, failures, retries and fallback calls.
+- Approximate or provider-reported input/output token usage, clearly distinguishing them.
+- Actual Adzuna HTTP request count.
+- Cache hits.
+- Number of analysis batches.
+- Deterministic fallback batches.
+- Total postings fetched and analysed.
+- Wall-clock execution time.
+- Time spent waiting for clarification separately from processing time.
+
+Never present FakeLLM timing as actual production latency.
+
+Provide a before-and-after comparison of the 300-posting offline workflow, including the previous 23 simulated model calls.
+
+#### 10. Security and repository hygiene
+
+- Run a secret scan without printing secret values.
+- Verify that .env, runtime data, generated test reports, virtual environments, confidential assessment files and local dependencies are excluded from Git.
+- Check staged files and existing Git history for accidentally committed credentials.
+- Verify .env.example files contain placeholders only.
+- Never expose backend credentials through frontend environment variables.
+- Test secret redaction across logs, exceptions, SSE events and API responses.
+- Verify CORS is restricted to configured origins.
+- Verify input length limits and filesystem path validation.
+- Ensure the LLM and user input cannot trigger arbitrary URL fetching.
+- Run dependency audits for Python and frontend dependencies.
+- Document unresolved dependency vulnerabilities and mitigations.
+- Avoid unrelated dependency upgrades or major architecture changes.
+- Document that the unauthenticated assessment application is intended for trusted/local use unless additional deployment protections are added.
+
+#### 11. Sample generation preparation
+
+Implement scripts/run_sample.py according to the original Part 9 requirements.
+
+The script must:
+- Require an explicit live-mode invocation and enforce approved request budgets.
+- Support clear and ambiguous requests.
+- Capture clarification questions and actual answers.
+- Save request.txt, questions.json, brief.json, brief.md and sanitized run_log.txt.
+- Preserve the evidence-linked source postings locally for manual verification.
+- Save a successful result immediately, so another live run is not required.
+- Refuse to export synthetic or FakeLLM-generated results as genuine live samples.
+- Clearly record deterministic fallbacks, partial data and other applicable limitations.
+- Never overwrite a successful sample with a failed run.
+- Check provider data-retention and redistribution terms before committing source posting data to the public repository.
+- Keep raw provider data local when public redistribution is not permitted.
+
+Do not generate real sample reports during Part 9A.
+
+#### 12. Part 9A acceptance criteria
+
+- Full backend test suite passes.
+- Frontend tests, TypeScript, ESLint and production build pass.
+- Ruff lint and formatting pass.
+- Chaos script passes.
+- docs/EDGE_CASES.md is complete.
+- Security review and dependency audit results are documented.
+- Sample generation script is ready.
+- Request budgets and rate limits are configurable and tested.
+- Report before-and-after model-call estimates.
+- Document all limitations and deviations in docs/DESIGN_NOTES.md.
+- Report exact external API call counts.
+- Zero live OpenRouter, Adzuna, Treg or FX requests.
+
+STOP after Part 9A and request approval before starting Part 9B.
+
+### PART 9B — Controlled live verification
+
+Execute only after explicit approval.
+
+- Verify the actual remaining OpenRouter account allowance using its documented key-information endpoint or dashboard.
+- Check the actual remaining Adzuna quota.
+- Distinguish quota-information requests from model and job-search requests.
+- Propose exact per-stage live request budgets before sending requests.
+- Verify the representative intake regression cases from Part 9A using the real model.
+- Use real LLM responses with job fixtures first to isolate model and structured-output issues without consuming Adzuna requests.
+- Verify optimized batch extraction, output completeness and narrative generation using the configured models.
+- Confirm the fast model can process the selected batch size reliably.
+- Measure live latency, token consumption and request counts.
+- Verify one controlled real-data end-to-end workflow within the approved budget.
+- Prefer using one of the mandatory sample requests for this workflow, so a successful output can be reused in Part 9C.
+- Stop on persistent rate limits, unexpected consumption or invalid report data.
+- Preserve and save successful outputs immediately.
+- Never silently switch to fixture data after a live provider failure.
+- Make only targeted fixes supported by actual verification results.
+- Run regression tests after any fix.
+
+STOP after Part 9B. Report actual usage, remaining quota, live verification results, saved outputs and unresolved issues.
+
+### PART 9C — Genuine sample reports and final regression
+
+Execute only after explicit approval.
+
+Generate or reuse successfully verified real sample runs for:
+
+1. "Data Analyst, Bangalore" — clear request, no clarification.
+2. "Engineer, Texas" — ambiguous request, clarification pause and resume.
+
+- Use real Adzuna postings and real LLM execution.
+- Save all artifacts in the original specified samples directories.
+- Include the actual questions and answers for the ambiguous request.
+- Verify at least five numerical findings per brief independently against the evidence-linked postings.
+- Document the formulas, supporting counts and verification results in samples/README.md.
+- Verify salary currency, salary period, skill frequencies, employer counts, confidence tags and evidence references.
+- Confirm reports accurately describe limitations, partial results and any fallback behavior.
+- Reuse successful live runs rather than rerunning them unnecessarily.
+- Keep sufficient remaining API allowance for the recorded walkthrough and live interview where possible.
+- Never fabricate sample results or conceal synthetic data.
+- Complete the final regression suite and security checks.
+
+Do not start Part 10 or introduce unrelated features.
+
+### Final working agreement
+
+Preserve Parts 1–8 and all original Part 9 assessment requirements.
+
+If these additions conflict with the original assessment, follow the Source of truth section and report the conflict.
+
+Suggest a detailed, single-line Conventional Commits message after each completed stage.

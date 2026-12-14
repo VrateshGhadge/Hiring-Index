@@ -11,6 +11,7 @@ describe('money',()=>{
     expect(money('EUR',145000)).toBe('€145k')
     expect(money('CAD',145000)).toBe('CAD 145,000')
     expect(money('INR',null)).toBe('—')
+    expect(money('USD',Number.NaN)).toBe('—')
   })
 })
 test('maps server histogram bounds and counts exactly, including empty bins',()=>{
@@ -22,6 +23,7 @@ test('maps server histogram bounds and counts exactly, including empty bins',()=
   expect(bins).toEqual([{from:20000,to:30000,count:100},{from:30000,to:40000,count:0},{from:40000,to:50000,count:25}])
   expect(ticks(bins)).toEqual([20000,30000,40000,50000])
   expect(histogram({histogram:null})).toEqual([])
+  expect(ticks(histogram({histogram:null}))).toEqual([])
 })
 test('fills 36 actual progress cells only on completion',()=>{
   expect([0,.25,.5,.99,1].map(progressCells)).toEqual([0,9,18,35,36])

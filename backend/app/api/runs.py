@@ -18,6 +18,8 @@ from app.logging import SecretRedactionFilter
 from app.models.domain import ClarifyAnswers, ParsedRequest
 from app.models.events import InterruptClarify, RunEvent, RunStatus, Step, StepStatus
 from app.services.llm import LLMService
+from app.services.run_metrics import save_run_metrics
+from app.tools.adzuna import AdzunaClient
 from app.tools.providers import ProviderRouter
 
 from .storage import BriefStore
@@ -110,6 +112,9 @@ class Run:
     brief_id: str | None = None
     finished: float | None = None
     pause_deadline: float | None = None
+    paused_at: float | None = None
+    clarification_wait: float = 0.0
+    metrics_saved: bool = False
     llm_calls: int = 0
     expiry: asyncio.TimerHandle | None = None
     task: asyncio.Task | None = None
@@ -205,10 +210,18 @@ class Run:
 class RunManager:
     """All mutations and transitions are owned by the application's event loop."""
 
-    def __init__(self, settings: Settings, *, router: ProviderRouter | None = None):
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        router: ProviderRouter | None = None,
+        llm: LLMService | None = None,
+    ):
         self.settings = settings
         self.store = BriefStore(settings.data_dir)
-        self.graph = build_graph(LLMService(settings), settings, managed=True, router=router)
+        self.llm = llm or LLMService(settings)
+        self.router = router or ProviderRouter(AdzunaClient(settings, None, market_fixtures=True))
+        self.graph = build_graph(self.llm, settings, managed=True, router=self.router)
         self.redaction = SecretRedactionFilter(settings.api_secrets())
         self.runs: dict[str, Run] = {}
         self.tasks: set[asyncio.Task] = set()
@@ -234,6 +247,7 @@ class RunManager:
 
     def start(self, request_text: str) -> Run:
         self.check_capacity()
+        request_text = self.redaction.redact(request_text)
         run = Run(
             uuid4().hex,
             request_text,
@@ -254,27 +268,43 @@ class RunManager:
         self.check_capacity()
         if run.expiry:
             run.expiry.cancel()
+        self.end_pause(run)
         run.pending = None
         run.pause_deadline = None
         run.status = "running"
+        safe_answers = {
+            self.redaction.redact(key): self.redaction.redact(value) if value is not None else None
+            for key, value in answers.answers.items()
+        }
+        answers = answers.model_copy(
+            update={
+                "answers": safe_answers,
+                "free_text": self.redaction.redact(answers.free_text)
+                if answers.free_text
+                else None,
+            }
+        )
         self.launch(run, Command(resume=answers.model_dump(mode="json")))
 
     def stop(self, run: Run) -> None:
         if run.status in TERMINAL:
             return
+        self.end_pause(run)
+        self.llm.stop_run(run.id)
         run.finish("cancelled")
         if run.task and not run.task.done():
             run.task.cancel()
         else:
-            self.schedule(self.graph.checkpointer.adelete_thread(run.id))
+            self.schedule(self.cleanup(run))
 
     def expire(self, run: Run) -> None:
         if run.status == "needs_input":
+            self.end_pause(run)
             run.finish(
                 "failed", code="run_expired", message=RunExpired.user_message, recoverable=True
             )
             del self.runs[run.id]
-            self.schedule(self.graph.checkpointer.adelete_thread(run.id))
+            self.schedule(self.cleanup(run))
 
     def schedule(self, coroutine) -> asyncio.Task:
         task = asyncio.create_task(coroutine)
@@ -324,7 +354,8 @@ class RunManager:
             )
             run.status = "needs_input"
             loop = asyncio.get_running_loop()
-            run.pause_deadline = loop.time() + self.settings.pause_timeout_s
+            run.paused_at = loop.time()
+            run.pause_deadline = run.paused_at + self.settings.pause_timeout_s
             run.expiry = loop.call_at(run.pause_deadline, self.expire, run)
             return
         state = checkpoint.values
@@ -373,6 +404,7 @@ class RunManager:
                         raise TimeoutError
                     self.resolve(run, checkpoint, deadline)
         except TimeoutError:
+            self.llm.stop_run(run.id)
             run.finish(
                 "failed",
                 code="run_timeout",
@@ -392,7 +424,32 @@ class RunManager:
         finally:
             run.remaining = max(0, deadline - loop.time())
             if run.status in TERMINAL:
-                await self.graph.checkpointer.adelete_thread(run.id)
+                await self.cleanup(run)
+
+    @staticmethod
+    def end_pause(run: Run) -> None:
+        if run.paused_at is not None:
+            run.clarification_wait += asyncio.get_running_loop().time() - run.paused_at
+            run.paused_at = None
+
+    async def cleanup(self, run: Run) -> None:
+        if run.metrics_saved:
+            return
+        run.metrics_saved = True
+        try:
+            snapshot = await self.graph.aget_state(_config(run.id, self.settings.batch_concurrency))
+            save_run_metrics(
+                self.settings.data_dir,
+                run.id,
+                self.llm,
+                self.router.primary,
+                snapshot.values,
+                run.elapsed() / 1000,
+                run.clarification_wait,
+                run.status,
+            )
+        finally:
+            await self.graph.checkpointer.adelete_thread(run.id)
 
     async def close(self) -> None:
         for run in self.runs.values():

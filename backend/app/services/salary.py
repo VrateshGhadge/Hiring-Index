@@ -90,16 +90,21 @@ def assess_salary(posting: JobPosting, rate: ExchangeRate | None = None) -> Sala
         return SalaryAssessment(None, ("unknown_salary_currency",))
 
     minimum, maximum = _annual_bounds(currency, posting.contract_time)
-    if any(value > maximum for value in bounds):
-        return SalaryAssessment(None, ("salary_outlier",))
+
     period = _period(posting, bounds, minimum, maximum)
     if period == "unknown":
-        return SalaryAssessment(None, ("uncertain_salary_period",))
+        reason = (
+            "salary_outlier"
+            if any(value > maximum for value in bounds)
+            else "uncertain_salary_period"
+        )
+        return SalaryAssessment(None, (reason,))
     factor = FACTORS[period]
-    if any(not minimum <= bound * factor <= maximum for bound in bounds):
+    if any(bound * factor < minimum or not math.isfinite(bound * factor) for bound in bounds):
         return SalaryAssessment(None, ("salary_outlier",))
-
     flags = ["one_sided"] if len(bounds) == 1 else []
+    if any(bound * factor > maximum for bound in bounds):
+        flags.append("high_salary_with_explicit_period")
     if period != "annual":
         flags.append(f"{period}_annualised")
     converted_from = None

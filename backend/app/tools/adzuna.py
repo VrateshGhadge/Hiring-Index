@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import math
+from collections import Counter
 from copy import deepcopy
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -14,11 +15,18 @@ from tenacity import AsyncRetrying, RetryCallState, retry_if_exception, stop_aft
 from tenacity.wait import wait_random_exponential
 
 from app.config import REPO_ROOT, Settings
-from app.errors import ProviderError, ProviderRateLimited, ProviderTimeout, UnsupportedLocation
+from app.errors import (
+    ProviderBudgetExhausted,
+    ProviderError,
+    ProviderRateLimited,
+    ProviderTimeout,
+    UnsupportedLocation,
+)
 from app.logging import SecretRedactionFilter
 from app.models.domain import JobPosting, SearchQuery
+from app.services.fx import ECB_RATES
 
-from .providers import ProviderPage
+from .providers import ProviderPage, provider_run_id
 
 BASE_URL = "https://api.adzuna.com/v1/api/jobs"
 FIXTURES = REPO_ROOT / "backend/tests/fixtures/adzuna"
@@ -222,6 +230,9 @@ class AdzunaClient:
         self.market_fixtures = market_fixtures
         self.limiter = TokenBucket()
         self.retry_not_before = 0.0
+        self.http_attempts: Counter[str] = Counter()
+        self.cache_hits: Counter[str] = Counter()
+        self.http_remaining = settings.adzuna_http_budget
         self.cache: dict[tuple, tuple[float, ProviderPage]] = {}
         self.lock = asyncio.Lock()
 
@@ -236,8 +247,8 @@ class AdzunaClient:
             return self._page(self._fixture(query), country, query)
         key = (
             country,
-            query.what.strip(),
-            (query.where or "").strip(),
+            query.what.strip().casefold(),
+            (query.where or "").strip().casefold(),
             query.max_days_old,
             query.page,
             query.results_per_page,
@@ -246,6 +257,7 @@ class AdzunaClient:
         async with self.lock:
             cached = self.cache.get(key)
             if cached and cached[0] > monotonic():
+                self.cache_hits[provider_run_id.get()] += 1
                 return deepcopy(cached[1])
             if self.live:
                 payload = await self._live_search(query, country)
@@ -284,13 +296,32 @@ class AdzunaClient:
                     ],
                 }
             start = (query.page - 1) * query.results_per_page
-            return {**data, "results": data["results"][start : start + query.results_per_page]}
+            rows = data["results"][start : start + query.results_per_page]
+            if self.market_fixtures or source.name in {
+                "normal.json",
+                "large.json",
+                "predicted_salaries.json",
+            }:
+                # The authored fixtures have nominal INR values. Use independent synthetic pay
+                # scales for USD/EUR; other fixture currencies use the dated offline table.
+                currency = CURRENCIES[(query.country or "").strip().lower()]
+                factor = {"INR": 1, "USD": 0.12, "EUR": 0.10}.get(
+                    currency,
+                    ECB_RATES.get(currency, 1) / ECB_RATES["INR"],
+                )
+                for row in rows:
+                    for key in ("salary_min", "salary_max"):
+                        if isinstance(row.get(key), (int, float)):
+                            row[key] = round(row[key] * factor)
+            return {**data, "results": rows}
         except (OSError, ValueError, TypeError, KeyError):
             raise ProviderError(
                 user_message="The offline jobs fixture could not be loaded."
             ) from None
 
     async def _live_search(self, query: SearchQuery, country: str) -> object:
+        if self.http_remaining <= 0:
+            raise ProviderBudgetExhausted()
         if self.retry_not_before > monotonic():
             raise ProviderRateLimited()
         app_id, app_key = self.settings.require_adzuna_credentials()
@@ -326,6 +357,12 @@ class AdzunaClient:
 
     async def _fetch(self, query: SearchQuery, country: str, app_id: str, app_key: str) -> object:
         assert self.client is not None
+        # Debit before dispatch, including retries, timeouts and rejected requests.
+        # Live searches share the adapter lock and redirects are disabled.
+        if self.http_remaining <= 0:
+            raise ProviderBudgetExhausted()
+        self.http_remaining -= 1
+        self.http_attempts[provider_run_id.get()] += 1
         try:
             response = await self.client.get(
                 f"{BASE_URL}/{country}/search/{query.page}",
@@ -348,7 +385,7 @@ class AdzunaClient:
 
         status = response.status_code
         if status == 429:
-            delay = _retry_after(response.headers.get("Retry-After"))
+            delay = _retry_after(response.headers.get("Retry-After")) or 1
             self.retry_not_before = monotonic() + delay
             raise ProviderRateLimited(details={"retry_after": delay}, recoverable=delay <= 60)
         if status in (401, 403):
