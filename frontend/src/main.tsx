@@ -1,20 +1,28 @@
-import { StrictMode, useLayoutEffect, useState } from 'react'
+import { StrictMode, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
 import { Home } from './screens/Home'
-import { Clarification } from './screens/Clarification'
-import { Progress } from './screens/Progress'
 import { MarketBrief } from './screens/MarketBrief'
-import { initialScope, type Scope } from './mocks/brief'
+import { RunScreen } from './screens/RunScreen'
 import './styles/theme.css'
 import './styles/screens.css'
 
+function RunRoute() {
+  const {id}=useParams<'id'>()
+  return id ? <RunScreen key={id} id={id}/> : <Navigate replace to="/"/>
+}
+function BriefRoute() {
+  const {id}=useParams<'id'>()
+  return id ? <MarketBrief key={id} id={id}/> : <Navigate replace to="/"/>
+}
 function Flow(){
-  const location=useLocation()
-  const state=location.state as {scope?:Scope;started?:number}|null
-  const [fallbackStart]=useState(Date.now)
-  const scope=state?.scope ?? initialScope(location.pathname==='/clarification'?'Engineer, Texas':'Backend Engineer in Bangalore')
-  useLayoutEffect(()=>{window.scrollTo(0,0)},[location.key])
-  return <Routes><Route path="/" element={<Home/>}/><Route path="/clarification" element={<Clarification key={location.key} initial={scope}/>}/><Route path="/progress" element={<Progress key={location.key} scope={scope} started={state?.started??fallbackStart}/>}/><Route path="/brief" element={<MarketBrief scope={scope}/>}/><Route path="*" element={<Navigate replace to="/"/>}/></Routes>
+  const {pathname}=useLocation()
+  useLayoutEffect(()=>{window.scrollTo(0,0)},[pathname])
+  return <Routes>
+    <Route path="/" element={<Home/>}/>
+    <Route path="/runs/:id" element={<RunRoute/>}/>
+    <Route path="/brief/:id" element={<BriefRoute/>}/>
+    <Route path="*" element={<Navigate replace to="/"/>}/>
+  </Routes>
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}><Flow/></BrowserRouter></StrictMode>)

@@ -42,7 +42,7 @@ The ambiguous request pauses for clarification and resumes on the same thread. A
 
 Confidence starts at High for findings with at least 50 observations, Medium at 20–49, and Low below 20. Larger samples give individual postings less influence. Close category or skill shares can still make a finding less clear. Those findings drop one level. Compensation uses only usable normalized salary observations for its confidence.
 
-The outlook is a directional proxy for observed posting demand. It uses posting volume, employer concentration, recency and pay dispersion. Actual candidate supply, applicant volume, hiring outcomes and time-to-fill are unknown. The CLI can produce a synthetic report for review. The browser workflow and report delivery API are future parts.
+The outlook is a directional proxy for observed posting demand. It uses posting volume, employer concentration, recency and pay dispersion. Actual candidate supply, applicant volume, hiring outcomes and time-to-fill are unknown. The CLI and browser can produce synthetic reports for review.
 
 See the [design notes](docs/DESIGN_NOTES.md) for the scoring thresholds, recommendation rules and limitations.
 
@@ -60,3 +60,23 @@ uv run --locked python scripts/demo_client.py "Engineer, Texas"
 ```
 
 Use one Uvicorn worker. Runs, clarification checkpoints and SSE replay are held in memory. A restart expires those run URLs. Completed briefs and history are stored under `DATA_DIR` and remain available after restart.
+
+
+## Run the React frontend
+
+Start the fixture backend with the command above, then open a second terminal:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173. During development, Vite proxies `/api` to `http://127.0.0.1:8000`, including the event stream. The production build uses same-origin `/api` by default. To use a separate backend origin, set `VITE_API_BASE_URL` to its origin (for example, `http://localhost:8000`) and include the frontend origin in the backend's CORS configuration. Configure the static host to serve `index.html` for browser routes, and keep buffering disabled on proxied SSE responses.
+
+```sh
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```

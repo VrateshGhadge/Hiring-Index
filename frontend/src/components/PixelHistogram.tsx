@@ -20,8 +20,6 @@ export function PixelHistogram({ label, bins, formatValue, ticks, middleRange, m
   const end = last.to
   const position = (value: number) => ((value - start) / (end - start)) * 100
   const peak = Math.max(1, ...bins.map(bin => bin.count))
-  // Keep individual postings visible in small samples and group pixels for larger counts.
-  const perPixel = Math.max(1, Math.ceil(peak / 20))
   const middleStart = middleRange && Math.max(0, position(middleRange[0]))
   const middleEnd = middleRange && Math.min(100, position(middleRange[1]))
   const hasMedian = median !== undefined && median >= start && median <= end
@@ -41,8 +39,8 @@ export function PixelHistogram({ label, bins, formatValue, ticks, middleRange, m
               <div key={bin.from} title={`${formatValue(bin.from)}–${formatValue(bin.to)} · ${bin.count} postings`}
                 className="absolute bottom-0 px-[1px] sm:px-[3px]"
                 style={{ left: `${position(bin.from)}%`, width: `${position(bin.to) - position(bin.from)}%`, height: `${bin.count / peak * 100}%` }}>
-                <div className={`histogram-column ${inside || !middleRange ? 'bg-accent' : 'bg-accent/40'}`}
-                  style={{ maskSize: `100% ${100 * perPixel / Math.max(1, bin.count)}%` }} />
+                <div data-postings={bin.count} className={`histogram-column ${inside || !middleRange ? 'bg-accent' : 'bg-accent/40'}`}
+                  style={{ maskSize: `100% ${100 / Math.max(1, bin.count)}%` }} />
               </div>
             )
           })}

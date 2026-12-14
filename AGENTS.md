@@ -810,3 +810,70 @@ Add a database, websockets, auth, or background-job infrastructure.
 ~~~
 
 ---
+
+
+## PART 8: Frontend integration (replace mock data with the real backend)
+
+**Goal:** the four existing screens work against the real API without changing the visual design.
+
+~~~markdown
+# PART 8 of 10: Frontend integration
+
+## Context
+The UI prototype has four screens plus a shared ASCII backdrop. Visual design is FINAL: do not redesign or restyle. Keep the glass panels, the navy palette,
+Instrument Sans / Instrument Serif / Geist Mono type, the ASCII progress cells and the pixel-square histogram.
+If the screens only exist as the prototype HTML (a custom component format with a `Component extends DCLogic` script per screen), first port each screen into
+React + TypeScript + Vite + Tailwind components 1:1 (pixel-faithful), keeping the same copy, spacing and animations. If the React app already exists, wire it.
+
+## Screens and what each must bind to (all numbers currently mock)
+1. **Home / Intake**: textarea "Describe your hiring requirements...", Enter sends, Shift+Enter newline, the arrow button sends. The three "Try" chips
+   ("Backend Engineer in Bangalore", "Senior data scientist, Berlin, remote, EUR", "Engineer, Texas [vague]") must POST their text to `/api/runs` (not hard-link between screens).
+   Disable double submit; show inline validation for empty text. History dropdown ("Recent briefs") loads `/api/history` and links to the saved brief; show an empty
+   state when there is none. Footer text: remove "Figures in this prototype are mock data".
+2. **Clarification**: shown when the run emits `interrupt.clarify` (header pill "Paused · waiting for you"). Render the user's original text bubble, the agent line
+   ("Scout · N quick questions"), "So far" tokens (known = filled chip, unknown = dashed) which update live as options are picked, and the questions DYNAMICALLY from the
+   payload (title + option chips; click toggles; selected style as in the design; the "01/02/03" numbering). Free-text field "Or answer in your own words..." and the
+   "{n} of {total} answered" label. "Resume research" -> `POST /resume {answers, free_text, skipped:false}`. "Skip and use best guesses" -> `skipped:true`.
+   Do not hard-code Texas/engineer options. No pre-selected answers.
+3. **Research progress**: driven by SSE. Bind the request recap chips (`recap`), "Step X of 6" + the active step title ("Fetching job postings"), elapsed timer
+   (from `elapsed_ms`, ticking locally between events), percent, the 36-cell ASCII bar (fill proportional to percent; the scanning cell on the active one),
+   the 6 stage labels (Understand, Plan, Fetch, Dedupe, Analyse, Report), the 6-step list with done/active/todo styling and live `detail`, the "Live activity" feed
+   (newest first, fading), the "Broadening the search" banner (only when a `broadening` event arrives; "attempt N of 3" + added chips), and "Stop run" -> `/stop`.
+   Remove the "Prototype: skip to the finished brief" link. On `run.completed` navigate to the brief. If the page is reloaded mid-run, rebuild state from `GET /runs/{id}` + replayed events.
+4. **Market brief**: bind every section to the `Brief` JSON: title + meta chips (country, "INR · annual", seniority, work mode), "Market brief · {date}" label and
+   "Brief ready · {s} s" pill; Market summary text; Hiring outlook (highlight exactly the returned rating on the 3-segment scale + the reason); key numbers
+   (postings analysed + "of N fetched · M removed", median, middle 50%, disclosure rate + "n of m postings"); salary histogram from `bin_start/bin_width/counts` (one square per
+   posting, middle-50% bins in navy, median marker, axis ticks); skills bars (share of relevant postings); employers bars (with "X of N from the top eight"); insights with the
+   3-bar confidence meter, level text and "n = {n} postings"; Recommendation ("What to post": title, salary band bar against the market middle 50%, skill chips filled = must,
+   outlined = nice); Run notes (key/value list incl. questions asked + answers, assumptions) and Assumptions and limitations; Export JSON / Export Markdown buttons (both
+   locations) hit the export endpoints; "New research"/"Start a new brief" -> home. Remove the "MOCK DATA" tag and the "All figures on this screen are mock data" notes.
+   Money formatting lives in one util: INR in lakh/crore ("₹31L"), USD/EUR/GBP in k ("$145k"), other currencies with ISO code; never format on the backend.
+
+## States the prototype does NOT show, so add them in the same visual language (minimal, reusing existing glass components)
+- Loading skeleton on first load; SSE connection lost -> small inline "Reconnecting..." note with automatic retry and backoff.
+- `run.failed`: friendly message + "Try again" (recoverable) and "New research".
+- `run.insufficient_data`: explanation + suggestion chips ("Try a broader title", "Try nearby cities") that start a new run.
+- `run.cancelled`: back to home with a small confirmation.
+- Expired run (404 `run_expired`): "This run is no longer available" + "Start a new research".
+- Brief with thin data: Low-confidence meters render correctly; `null` salary stats show "No pay data in these postings" instead of NaN/empty charts; empty skills/employers sections hide cleanly.
+- Very long role/location text wraps without breaking the layout. Works at >=1024px width; stack gracefully below.
+
+## Technical requirements
+- API base URL from `VITE_API_BASE_URL`; one `api.ts` client; one `useRunStream` hook (EventSource with reconnect, replay via `Last-Event-ID`, cleans up on unmount).
+- Types generated or hand-written from `docs/schemas/*.json` (Part 1). No `any`.
+- State machine for the run view: idle -> running -> needs_input -> running -> completed | failed | cancelled | insufficient_data | expired.
+- Accessibility already in the design (aria labels on the progress bar, confidence meter, outlook scale) must be preserved and now reflect real values.
+- Vite dev proxy to the backend; production build works; no console errors.
+
+## Tests / Definition of done
+- Backend running with `USE_FIXTURES=1 USE_FAKE_LLM=1`: "Backend Engineer in Bangalore" goes Home -> Progress -> Brief with real fixture numbers;
+  "Engineer, Texas" goes Home -> Clarification -> (answer) -> Progress -> Brief; "Skip and use best guesses" works; Stop works; reload mid-run recovers; exports download.
+- Component tests (Vitest) for the money formatter, histogram builder, percent -> ASCII cells, and the run state machine. Include a screenshot comparison or manual checklist
+  against the prototype for each screen.
+
+## Do not
+Change colours, fonts, layout or copy (except removing the mock labels), add UI libraries beyond Tailwind, or add client-side data invention.
+~~~
+
+---
+
