@@ -1,0 +1,96 @@
+@import "tailwindcss" source("../");
+@import "./components.css";
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("../assets/fonts/instrument-sans-normal.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../assets/fonts/instrument-serif-italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../assets/fonts/geist-mono-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@theme static {
+  --font-sans: "Instrument Sans", system-ui, sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  --color-ink: #0b2742;
+  --color-ink-secondary: #2a4d6b;
+  --color-ink-muted: #3b5d77;
+  --color-accent: #0b2e52;
+  --color-sky-mint: #b6efe6;
+  --color-sky-aqua: #98dfe9;
+  --color-sky-light: #84cbec;
+  --color-sky-blue: #69ade4;
+  --color-sky-deep: #4a86cc;
+
+  --color-glass: rgb(255 255 255 / 40%);
+  --color-glass-border: rgb(255 255 255 / 72%);
+  --blur-glass: 22px;
+  --radius-panel: 26px;
+  --radius-panel-lg: 32px;
+  --shadow-glass: inset 0 1px 0 rgb(255 255 255 / 70%), 0 22px 50px -30px rgb(18 76 140 / 40%);
+  --animate-island-drift: island-drift 20s ease-in-out infinite alternate;
+  --animate-rise: rise 500ms ease-out both;
+  --animate-signal: signal 2s ease-in-out infinite;
+}
+
+@utility glass {
+  background-color: var(--color-glass);
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-panel);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.35);
+  backdrop-filter: blur(var(--blur-glass)) saturate(1.35);
+  box-shadow: var(--shadow-glass);
+}
+
+@utility headline-accent {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-style: italic;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background: var(--color-sky-mint);
+  }
+}
+
+@keyframes island-drift {
+  from { transform: translate(0, 0); }
+  to { transform: translate(0.54em, -0.69em); }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes signal {
+  0%, 100% { opacity: 0.4; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

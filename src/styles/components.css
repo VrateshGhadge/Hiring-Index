@@ -1,0 +1,60 @@
+.component-review > .scout-backdrop { position: absolute; }
+
+.scout-topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 36px 0;
+}
+
+.topbar-center { grid-column: 2; justify-self: center; }
+.topbar-action { grid-column: 3; justify-self: end; }
+
+.pixel-track {
+  height: 12px;
+  overflow: hidden;
+  background: rgb(11 46 82 / 16%);
+  mask-image: repeating-linear-gradient(to right, black 0 7px, transparent 7px 9px);
+}
+
+.progress-tile {
+  display: grid;
+  min-width: 0;
+  height: 44px;
+  place-items: center;
+  border-radius: 4px;
+  font: 500 13px/1 var(--font-mono);
+}
+
+.histogram-column {
+  height: 100%;
+  border-radius: 2px;
+  mask-image: linear-gradient(to top, black calc(100% - 2px), transparent calc(100% - 2px));
+  mask-position: bottom;
+  mask-repeat: repeat-y;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .step-active { animation: step-ring 1.8s ease-out infinite; }
+  @keyframes step-ring {
+    from { box-shadow: 0 0 0 0 rgb(11 46 82 / 25%); }
+    to { box-shadow: 0 0 0 6px rgb(11 46 82 / 0%); }
+  }
+}
+
+@media (width < 640px) {
+  .scout-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 16px 16px 0;
+  }
+  .topbar-center, .topbar-action { grid-column: 2; justify-self: end; }
+  .scout-topbar:has(.topbar-action) .topbar-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
+  .topbar-action { grid-row: 1; }
+  .progress-tile { height: 32px; border-radius: 2px; font-size: 9px; }
+}
