@@ -28,6 +28,15 @@ uv run --directory backend python -m app.scripts.try_search "Data Analyst" "Bang
 
 The command defaults to synthetic fixtures even when local credentials exist. The summary labels those results as fixture data. See [design notes](docs/DESIGN_NOTES.md) for the live verification quota, salary assumptions, and deferred fallback integration.
 
+## Try intake and clarification
+
+```sh
+uv run --directory backend python -m app.cli "Data Analyst, Bangalore" --fake-llm
+uv run --directory backend python -m app.cli "Engineer, Texas" --fake-llm
+```
+
+The clear request goes straight to planning. The ambiguous request pauses in the terminal, then resumes on the same thread after you answer or skip the questions. Set `USE_FAKE_LLM=1` to select offline intake by default.
+
 ## Current scope
 
-Parts 1 and 2 cover the backend scaffold, typed contracts, health endpoint, and jobs data layer. The research graph and live brief generation are pending.
+Parts 1–3 cover the backend scaffold, jobs data layer, and the checkpointed intake and clarification graph. The graph currently ends at the planning stub.

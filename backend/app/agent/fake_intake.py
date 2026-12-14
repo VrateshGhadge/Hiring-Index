@@ -1,0 +1,47 @@
+import re
+
+from langchain_core.messages import BaseMessage
+from pydantic import BaseModel
+
+from app.agent.prompts.clarification import QuestionSet
+from app.agent.routing import AMBIGUOUS_PLACES, find_location
+from app.models.domain import ParsedRequest
+
+
+def fixture_response(messages: list[BaseMessage], schema: type[BaseModel]) -> BaseModel:
+    if schema is QuestionSet:
+        from app.agent.nodes.clarify import default_questions
+
+        text = messages[1].text
+        parsed = ParsedRequest.model_validate_json(
+            text.split("<request_data>\n")[1].split("\n</request_data>")[0]
+        )
+        return QuestionSet(questions=default_questions(parsed))
+    if schema is not ParsedRequest:
+        raise ValueError("Provide a canned response for this schema in FakeLLM.")
+    message = messages[1].text
+    text = message.split("<user_data>\n", 1)[-1].rsplit("\n</user_data>", 1)[0].strip()
+    partial = message.startswith("Clarification answer only")
+    parts = re.split(r",\s*|\s+in\s+", text)
+    title = parts[0].strip()
+    if title.casefold() in {"asdf", "qwerty"} or (partial and find_location(title)):
+        title = ""
+    alternates = re.split(r"\s+or\s+", title, flags=re.IGNORECASE)
+    fields = {
+        "role": ("Backend Engineer" if title.casefold() == "backend" else alternates[0]) or None,
+        "title_variants": alternates if len(alternates) > 1 else [],
+    }
+    location = find_location(text)
+    if location or len(parts) > 1 and parts[1].casefold() in AMBIGUOUS_PLACES:
+        fields["location_text"] = (location or parts[1]).title()
+    elif len(parts) > 1 and not partial:
+        fields["location_text"] = parts[1]
+    for seniority in ("entry", "mid", "senior", "lead"):
+        if re.search(rf"\b{seniority}\b", text, re.IGNORECASE):
+            fields["seniority"] = seniority
+            break
+    for work_mode in ("remote", "hybrid", "onsite"):
+        if re.search(rf"\b{work_mode}\b", text, re.IGNORECASE):
+            fields["work_mode"] = work_mode
+            break
+    return ParsedRequest.model_validate(fields)

@@ -63,6 +63,26 @@ class LLMOutputError(ScoutError):
     status_code = HTTPStatus.BAD_GATEWAY
 
 
+class LLMAuthenticationError(LLMOutputError):
+    code = "llm_authentication_error"
+    user_message = "OpenRouter rejected the API credentials. Check OPENROUTER_API_KEY."
+    recoverable = False
+    status_code = HTTPStatus.UNAUTHORIZED
+
+
+class LLMAccessError(LLMOutputError):
+    code = "llm_access_error"
+    user_message = "OpenRouter denied access to the configured model. Check model access settings."
+    recoverable = False
+    status_code = HTTPStatus.FORBIDDEN
+
+
+class LLMRateLimited(LLMOutputError):
+    code = "llm_rate_limited"
+    user_message = "OpenRouter rate-limited the request. Wait before retrying or use offline mode."
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+
+
 class InsufficientData(ScoutError):
     code = "insufficient_data"
     user_message = "There are too few relevant postings for a reliable brief."

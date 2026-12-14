@@ -16,6 +16,7 @@
           "description": "Whether the ambiguity warrants a pause or can use a stated assumption.",
           "enum": [
             "blocking",
+            "high",
             "optional"
           ],
           "title": "Severity",
@@ -274,6 +275,14 @@
           "default": null,
           "description": "Job title in the hiring request.",
           "title": "Role"
+        },
+        "title_variants": {
+          "description": "Explicit alternate job titles supplied by the user.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Title Variants",
+          "type": "array"
         },
         "role_family": {
           "anyOf": [

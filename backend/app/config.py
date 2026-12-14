@@ -20,12 +20,12 @@ class Settings(BaseSettings):
     adzuna_app_id: SecretStr = Field(default=SecretStr(""), description="Adzuna application ID.")
     adzuna_app_key: SecretStr = Field(default=SecretStr(""), description="Adzuna application key.")
     openrouter_api_key: SecretStr = Field(default=SecretStr(""), description="OpenRouter API key.")
-    openrouter_model: str = Field(default="openai/gpt-4.1-mini", description="Main model ID.")
+    openrouter_model: str = Field(default="meta/muse-ember-1.1:free", description="Main model ID.")
     openrouter_fast_model: str = Field(
-        default="openai/gpt-4.1-nano", description="Low-cost model ID for batch extraction."
+        default="meta/muse-ember-1.1:free", description="Low-cost model ID for batch extraction."
     )
     openrouter_fallback_model: str = Field(
-        default="openai/gpt-4o-mini", description="Fallback model ID for recoverable model errors."
+        default="openrouter/free", description="Fallback model ID for recoverable model errors."
     )
     langsmith_tracing: bool = Field(default=False, description="Enable optional LangSmith tracing.")
     langsmith_api_key: SecretStr = Field(default=SecretStr(""), description="LangSmith API key.")
@@ -44,7 +44,8 @@ class Settings(BaseSettings):
     )
     posting_description_max_chars: int = Field(default=500, ge=1, description="Posting text cap.")
     max_fetch_tool_calls: int = Field(default=8, ge=1, description="Job tool call budget.")
-    use_fixtures: bool = Field(default=False, description="Use offline job and model fixtures.")
+    use_fake_llm: bool = Field(default=False, description="Use the deterministic offline model.")
+    use_fixtures: bool = Field(default=True, description="Use offline job fixtures.")
     data_dir: Path = Field(default=Path("backend/data"), description="Runtime JSON directory.")
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173"],

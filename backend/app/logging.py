@@ -49,6 +49,8 @@ class JsonLogFormatter(logging.Formatter):
             payload["exception"] = record.exc_text
         if record.stack_info:
             payload["stack"] = record.stack_info
+        if provider_error := getattr(record, "provider_error", None):
+            payload["provider_error"] = provider_error
         return json.dumps(payload, ensure_ascii=False)
 
 

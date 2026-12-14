@@ -15,13 +15,16 @@ SalaryAmount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 class Ambiguity(BaseModel):
     field: str = Field(description="Request field that needs clarification.")
     reason: str = Field(description="Why the current value is missing or unclear.")
-    severity: Literal["blocking", "optional"] = Field(
+    severity: Literal["blocking", "high", "optional"] = Field(
         description="Whether the ambiguity warrants a pause or can use a stated assumption."
     )
 
 
 class ParsedRequest(BaseModel):
     role: str | None = Field(default=None, description="Job title in the hiring request.")
+    title_variants: list[str] = Field(
+        default_factory=list, description="Explicit alternate job titles supplied by the user."
+    )
     role_family: str | None = Field(
         default=None, description="Role group such as software or civil."
     )
@@ -39,6 +42,16 @@ class ParsedRequest(BaseModel):
     ambiguities: list[Ambiguity] = Field(
         default_factory=list, description="Remaining issues in the parsed request."
     )
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def normalise_currency_preference(cls, value: object) -> object:
+        if isinstance(value, str):
+            code = value.strip().upper()
+            if code in {"ANY", "UNK"} or len(code) != 3 or not code.isascii() or not code.isalpha():
+                return None
+            return code
+        return value
 
 
 class ClarifyOption(BaseModel):
